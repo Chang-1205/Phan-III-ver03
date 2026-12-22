@@ -109,11 +109,19 @@ def _mean_score_bar(stats: pd.DataFrame) -> go.Figure:
                 marker_color=colors,
                 text=[f"{v:+.2f}" for v in valid["Điểm TB"]],
                 textposition="outside",
-                hovertemplate="<b>%{y}</b><br>Điểm TB: %{x:+.3f}<extra></extra>",
+                customdata=valid["Số tin"],
+                hovertemplate=(
+                    "<b>%{y}</b><br>Điểm TB: %{x:+.3f}<br>"
+                    "Số tin: %{customdata}<extra></extra>"
+                ),
             )
         )
     fig.add_vline(x=0, line_dash="dash", line_color="#94A3B8", line_width=1.1)
-    fig.update_xaxes(range=[-1.08, 1.08])
+    fig.update_xaxes(
+        range=[-1.28, 1.28],
+        tickvals=[-1.0, -0.5, 0.0, 0.5, 1.0],
+        ticktext=["−1.0", "−0.5", "0", "+0.5", "+1.0"],
+    )
     return theme.style_plotly(
         fig,
         height=275,
@@ -238,6 +246,7 @@ def render():
 
     c_bar, c_score = st.columns([1.25, 1.0], gap="medium")
     with c_bar:
+        st.caption("**Số lượng tin theo nhãn cảm xúc**")
         dist = go.Figure()
         for key in labels:
             name = ui.LABELS[key]
@@ -249,10 +258,11 @@ def render():
                     marker_color=ui.COLORS[key],
                 )
             )
-        dist.update_layout(barmode="stack")
+        dist.update_layout(barmode="stack", showlegend=True)
         theme.style_plotly(dist, height=275, yaxis_title="Số bản ghi", xaxis_title="")
         st.plotly_chart(dist, width="stretch", key="sentiment_dist")
     with c_score:
+        st.caption("**Điểm cảm xúc FinBERT trung bình theo mã**")
         st.plotly_chart(_mean_score_bar(stats), width="stretch", key="sentiment_mean_bar")
 
     st.dataframe(
@@ -294,9 +304,16 @@ def render():
         "Liên kết": st.column_config.LinkColumn(display_text="Mở bài"),
     }
 
+    filtered_unrelated = unrelated[unrelated["label"].isin(labels)].copy() if len(unrelated) else unrelated
+    tag_section_label = (
+        "Tin chỉ gắn mã (không tính vào thống kê chính)"
+        if len(labels) == len(ui.LABELS)
+        else f"Tin chỉ gắn mã (đã lọc {len(filtered_unrelated):,}/{len(unrelated):,})"
+    )
+
     for title, data in (
         ("Tin liên quan đến doanh nghiệp", filtered_news),
-        ("Tin chỉ gắn mã (không tính vào thống kê chính)", unrelated),
+        (tag_section_label, filtered_unrelated),
     ):
         if data.empty:
             st.caption(f"{title}: chưa có bản ghi.")

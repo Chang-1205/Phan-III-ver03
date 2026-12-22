@@ -167,6 +167,22 @@ def _quadrant_chart(summary_df: pd.DataFrame) -> go.Figure:
     )
 
 
+@st.cache_data(max_entries=16, show_spinner=False)
+def _cached_state_analysis(
+    news_min: pd.DataFrame,
+    prices_min: pd.DataFrame,
+    half_life_min: float,
+) -> dict:
+    """Tính tương quan cảm xúc tích lũy có cache để tránh chạy lại 5.000 hoán vị ở mỗi lượt làm mới."""
+    sa_stats, _ = pl.state_analysis(
+        news_min,
+        prices_min,
+        half_life_min=half_life_min,
+        horizon=1,
+    )
+    return sa_stats
+
+
 def render():
     news, _ = ui.load_news()
     prices = ui.load_prices()
@@ -442,13 +458,19 @@ def render():
                 for line in pl.inference_limits(summary, int(ev["news_id"].nunique())):
                     st.markdown(f"- {line}")
 
-    if len(selected) > 1 and len(prices):
+    if len(selected) > 1 and len(prices) and len(news):
         with st.expander("Phân tích bổ sung: cảm xúc tích lũy theo cửa sổ (nâng cao)"):
             st.caption(
                 "Đo tương quan giữa tổng điểm cảm xúc suy giảm theo thời gian và biến động giá điều chỉnh theo nhóm ở cửa sổ 1 phút kế tiếp."
             )
             half_life = st.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
-            sa_stats, _ = pl.state_analysis(news, prices, half_life_min=float(half_life), horizon=1)
+            news_cols = [c for c in ("symbol", "published_at", "score") if c in news.columns]
+            price_cols = [c for c in ("symbol", "timestamp", "price", "data_source") if c in prices.columns]
+            sa_stats = _cached_state_analysis(
+                news[news_cols].copy(),
+                prices[price_cols].copy(),
+                float(half_life),
+            )
             if sa_stats.get("n", 0) == 0:
                 st.caption("Chưa đủ cửa sổ giá của ít nhất 2 mã để tính chỉ số này.")
             else:
