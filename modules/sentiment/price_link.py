@@ -1,25 +1,30 @@
 """Kết hợp cảm xúc tin tức với biến động giá (mục 4.5 và 4.6).
 
-Đầu vào chính là bảng SQLite agg_prices của III.A; CSV chuẩn hoá chỉ là fallback
+Đầu vào chính là bảng SQLite agg_prices của III.A; CSV chuẩn hóa chỉ là fallback
 để tích hợp với máy khác hoặc dữ liệu đã xuất.
 
 Ba cách nhìn, từ cụ thể đến tổng quát:
-  1. Nghiên cứu sự kiện (event study): với mỗi tin, đo mức thay đổi giá của mã đó trong k cửa sổ kế tiếp,
-     trừ đi mức thay đổi trung bình của nhóm cổ phiếu so sánh (các mã còn lại trong danh sách, 4 mã khi
-     chạy đúng 5 mã). Đây là lợi suất điều chỉnh theo nhóm so sánh, KHÔNG phải lợi suất vượt thị trường:
-     nhóm 4 mã công nghệ vốn tương quan cao nên chỉ loại được phần biến động chung của chính nhóm đó.
-  2. Chỉ số cảm xúc tích luỹ (phân rã theo thời gian): tổng điểm các tin gần đây, tin càng cũ càng giảm trọng số.
-     Dùng chỉ số này tại cuối mỗi cửa sổ để dự báo mức thay đổi giá của cửa sổ kế tiếp.
-  3. Phân tích theo ngày (cần giá ngày, xem price_history.py): cho phép có nhiều mẫu hơn.
+1. Nghiên cứu sự kiện (event study): với mỗi tin, đo mức thay đổi giá của mã đó
+   trong k cửa sổ kế tiếp, trừ đi mức thay đổi trung bình của nhóm cổ phiếu so sánh
+   (các mã còn lại trong danh sách). Đây là lợi suất điều chỉnh theo nhóm so sánh,
+   KHÔNG phải lợi suất vượt thị trường. Nhóm cổ phiếu công nghệ có thể tương quan
+   cao nên chỉ loại được một phần biến động chung của chính nhóm đó.
+2. Chỉ số cảm xúc tích luỹ: tổng điểm các tin gần đây, tin càng cũ càng giảm
+   trọng số. Chỉ số tại cuối mỗi cửa sổ được dùng để phân tích mối liên hệ với
+   biến động giá của cửa sổ kế tiếp; đây không phải mô hình dự báo giá.
+3. Phân tích theo ngày (cần giá ngày, xem price_history.py): cho phép có nhiều
+   mẫu hơn, nhưng vẫn cần lưu ý thời điểm tin được công bố so với giờ đóng cửa.
 
-Mọi kiểm định dùng hoán vị ngẫu nhiên (permutation test) nên không cần scipy. Đây là phân tích THĂM DÒ:
-với dữ liệu ngắn, kết quả chỉ mang tính minh hoạ phương pháp, không dùng để kết luận quan hệ nhân quả.
+Các kiểm định sử dụng hoán vị ngẫu nhiên (permutation test), không bắt buộc scipy.
+Đây là phân tích thăm dò: với dữ liệu ngắn, kết quả chỉ mang tính minh họa phương
+pháp, không dùng để kết luận quan hệ nhân quả hoặc khẳng định khả năng dự báo.
 """
+
 from __future__ import annotations
 
 import logging
-import sqlite3
 import math
+import sqlite3
 from pathlib import Path
 
 import numpy as np
@@ -27,314 +32,1117 @@ import pandas as pd
 
 from modules.sentiment import config as cfg
 
+
 W = cfg.WINDOW_SECONDS
 log = logging.getLogger("price_link")
 
 
-# ------------------------------------------------------------------ đọc giá
+# ---------------------------------------------------------------------------
+# Đọc và chuẩn hóa dữ liệu giá
+# ---------------------------------------------------------------------------
+
 def load_prices(path: Path | None = None) -> pd.DataFrame:
+    """Đọc giá từ SQLite; nếu không có bảng thì dùng CSV chuẩn hóa.
+
+    SQLite agg_prices là nguồn dữ liệu chính của III.A.
+    CSV chỉ là phương án dự phòng khi tích hợp hoặc chuyển dữ liệu giữa máy.
+    """
     if path is None and cfg.PRICES_DB.exists():
         with sqlite3.connect(cfg.PRICES_DB, timeout=5) as con:
             table = con.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agg_prices'"
+                "SELECT 1 FROM sqlite_master "
+                "WHERE type='table' AND name='agg_prices'"
             ).fetchone()
+
             if table:
                 try:
                     df = pd.read_sql_query(
-                        "SELECT symbol, timestamp, price, volume, data_source, run_id, trade_count "
+                        "SELECT symbol, timestamp, price, volume, "
+                        "data_source, run_id, trade_count "
                         "FROM agg_prices",
                         con,
                     )
                 except pd.errors.DatabaseError as exc:
-                    raise ValueError(f"Không đọc được bảng SQLite giá: {exc}") from exc
+                    raise ValueError(
+                        f"Không đọc được bảng SQLite giá: {exc}"
+                    ) from exc
+
                 return _normalize_prices(df, cfg.PRICES_DB)
+
     p = path or cfg.PRICES_CSV
+
     if not Path(p).exists():
-        return pd.DataFrame(columns=["symbol", "timestamp", "price", "volume"])
+        return pd.DataFrame(
+            columns=["symbol", "timestamp", "price", "volume"]
+        )
+
     try:
         df = pd.read_csv(p)
     except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
-        raise ValueError(f"Không đọc được schema CSV giá tại {p}: {exc}") from exc
+        raise ValueError(
+            f"Không đọc được schema CSV giá tại {p}: {exc}"
+        ) from exc
+
     required = {"symbol", "timestamp", "price", "volume"}
     missing = required - set(df.columns)
+
     if missing:
-        raise ValueError(f"Dữ liệu giá thiếu cột bắt buộc tại {p}: {', '.join(sorted(missing))}")
-    return _normalize_prices(df, p)
+        raise ValueError(
+            f"Dữ liệu giá thiếu cột bắt buộc tại {p}: "
+            f"{', '.join(sorted(missing))}"
+        )
+
+    return _normalize_prices(df, Path(p))
 
 
-def _normalize_prices(df: pd.DataFrame, source: Path) -> pd.DataFrame:
+def _normalize_prices(
+    df: pd.DataFrame,
+    source: Path,
+) -> pd.DataFrame:
+    """Chuẩn hóa timestamp và loại bỏ các dòng giá không hợp lệ."""
     required = {"symbol", "timestamp", "price", "volume"}
     missing = required - set(df.columns)
+
     if missing:
-        raise ValueError(f"Dữ liệu giá thiếu cột bắt buộc tại {source}: {', '.join(sorted(missing))}")
-    df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce")
+        raise ValueError(
+            f"Dữ liệu giá thiếu cột bắt buộc tại {source}: "
+            f"{', '.join(sorted(missing))}"
+        )
+
+    df = df.copy()
+
+    df["timestamp"] = pd.to_datetime(
+        df["timestamp"],
+        utc=True,
+        errors="coerce",
+    )
+
     invalid_timestamps = int(df["timestamp"].isna().sum())
+
     if invalid_timestamps:
-        log.warning("Bỏ qua %d dòng giá có timestamp không hợp lệ trong %s", invalid_timestamps, source)
-    df = df.dropna(subset=["timestamp"]).drop_duplicates(["symbol", "timestamp"])
-    return df.sort_values(["timestamp", "symbol"]).reset_index(drop=True)
+        log.warning(
+            "Bỏ qua %d dòng giá có timestamp không hợp lệ trong %s",
+            invalid_timestamps,
+            source,
+        )
+
+    df = df.dropna(subset=["timestamp"])
+    df = df.drop_duplicates(["symbol", "timestamp"])
+
+    return df.sort_values(
+        ["timestamp", "symbol"]
+    ).reset_index(drop=True)
 
 
 def pivot_close(prices: pd.DataFrame) -> pd.DataFrame:
-    return prices.pivot(index="timestamp", columns="symbol", values="price").sort_index()
+    """Chuyển bảng giá dạng dài thành ma trận giá đóng cửa theo timestamp."""
+    if prices.empty:
+        return pd.DataFrame()
+
+    return (
+        prices.pivot(
+            index="timestamp",
+            columns="symbol",
+            values="price",
+        )
+        .sort_index()
+    )
 
 
-# ----------------------------------------------------------- thống kê nhỏ
+# ---------------------------------------------------------------------------
+# Các hàm thống kê
+# ---------------------------------------------------------------------------
+
 def _rank_corr(x: np.ndarray, y: np.ndarray) -> float:
+    """Tính tương quan Spearman bằng cách tương quan thứ hạng."""
     if len(x) < 3:
         return float("nan")
-    rx, ry = pd.Series(x).rank().to_numpy(), pd.Series(y).rank().to_numpy()
+
+    rx = pd.Series(x).rank().to_numpy()
+    ry = pd.Series(y).rank().to_numpy()
+
     if rx.std() == 0 or ry.std() == 0:
         return float("nan")
+
     return float(np.corrcoef(rx, ry)[0, 1])
 
 
 def _pearson(x: np.ndarray, y: np.ndarray) -> float:
+    """Tính tương quan Pearson."""
     if len(x) < 3 or np.std(x) == 0 or np.std(y) == 0:
         return float("nan")
+
     return float(np.corrcoef(x, y)[0, 1])
 
 
-def correlation_stats(x, y, groups=None, n_perm: int = 5000, seed: int = 7) -> dict:
-    """Pearson, Spearman và p-value hoán vị hai phía cho Spearman (hoán vị y trong từng nhóm nếu có `groups`)."""
-    x, y = np.asarray(x, float), np.asarray(y, float)
+def correlation_stats(
+    x,
+    y,
+    groups=None,
+    n_perm: int = 5000,
+    seed: int = 7,
+) -> dict:
+    """Pearson, Spearman và p-value hoán vị hai phía cho Spearman.
+
+    Nếu có groups, chỉ hoán vị y bên trong từng nhóm. Trong chương trình,
+    groups thường là mã cổ phiếu để hạn chế việc trộn dữ liệu giữa các mã.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+
     ok = ~(np.isnan(x) | np.isnan(y))
-    x, y = x[ok], y[ok]
-    g = np.asarray(groups)[ok] if groups is not None else np.zeros(len(x), dtype=int)
-    out = {"n": int(len(x)), "pearson": _pearson(x, y), "spearman": _rank_corr(x, y), "p_perm": float("nan")}
+    x = x[ok]
+    y = y[ok]
+
+    if groups is not None:
+        g = np.asarray(groups)[ok]
+    else:
+        g = np.zeros(len(x), dtype=int)
+
+    out = {
+        "n": int(len(x)),
+        "pearson": _pearson(x, y),
+        "spearman": _rank_corr(x, y),
+        "p_perm": float("nan"),
+    }
+
     if len(x) < 5 or math.isnan(out["spearman"]):
         return out
+
     rng = np.random.default_rng(seed)
-    idx = [np.where(g == k)[0] for k in np.unique(g)]
+    idx = [
+        np.where(g == key)[0]
+        for key in np.unique(g)
+    ]
+
     count = 0
+
     for _ in range(n_perm):
         yp = y.copy()
+
         for ii in idx:
             yp[ii] = y[rng.permutation(ii)]
+
         r = _rank_corr(x, yp)
-        if not math.isnan(r) and abs(r) >= abs(out["spearman"]) - 1e-12:
+
+        if (
+            not math.isnan(r)
+            and abs(r) >= abs(out["spearman"]) - 1e-12
+        ):
             count += 1
+
     out["p_perm"] = (count + 1) / (n_perm + 1)
+
     return out
 
 
 def binom_two_sided(k: int, n: int) -> float:
-    """p-value nhị thức chính xác, hai phía, giả thuyết p = 0.5."""
+    """p-value nhị thức chính xác hai phía với giả thuyết p = 0.5."""
     if n == 0:
         return float("nan")
-    tail = sum(math.comb(n, i) for i in range(max(k, n - k), n + 1)) / 2 ** n
+
+    tail = (
+        sum(
+            math.comb(n, i)
+            for i in range(max(k, n - k), n + 1)
+        )
+        / 2 ** n
+    )
+
     return min(1.0, 2 * tail)
 
 
-# ------------------------------------------------- cảm xúc theo cửa sổ thời gian
-def bucket_sentiment(news: pd.DataFrame, window_seconds: int = W) -> pd.DataFrame:
-    """Điểm cảm xúc trung bình mỗi (mã, cửa sổ); nhãn thời gian khớp timestamp III.A."""
+# ---------------------------------------------------------------------------
+# Cảm xúc theo cửa sổ thời gian
+# ---------------------------------------------------------------------------
+
+def bucket_sentiment(
+    news: pd.DataFrame,
+    window_seconds: int = W,
+) -> pd.DataFrame:
+    """Tính điểm cảm xúc trung bình theo mã và cửa sổ.
+
+    Timestamp được gán về thời điểm kết thúc cửa sổ chứa tin, thống nhất
+    với timestamp đầu ra của pipeline giá III.A.
+    """
+    columns = [
+        "symbol",
+        "timestamp",
+        "mean_score",
+        "n_news",
+        "n_pos",
+        "n_neg",
+    ]
+
     if news.empty:
-        return pd.DataFrame(columns=["symbol", "timestamp", "mean_score", "n_news", "n_pos", "n_neg"])
+        return pd.DataFrame(columns=columns)
+
     d = news.copy()
-    d["timestamp"] = d["published_at"].dt.floor(f"{window_seconds}s") + pd.Timedelta(seconds=window_seconds)
-    g = d.groupby(["symbol", "timestamp"])
-    return g.agg(mean_score=("score", "mean"), n_news=("score", "size"),
-                 n_pos=("label", lambda s: int((s == "positive").sum())),
-                 n_neg=("label", lambda s: int((s == "negative").sum()))).reset_index()
+    d["published_at"] = pd.to_datetime(
+        d["published_at"],
+        utc=True,
+        errors="coerce",
+    )
+    d = d.dropna(subset=["published_at"])
+
+    d["timestamp"] = (
+        d["published_at"].dt.floor(f"{window_seconds}s")
+        + pd.Timedelta(seconds=window_seconds)
+    )
+
+    grouped = d.groupby(["symbol", "timestamp"])
+
+    return (
+        grouped.agg(
+            mean_score=("score", "mean"),
+            n_news=("score", "size"),
+            n_pos=(
+                "label",
+                lambda s: int((s == "positive").sum()),
+            ),
+            n_neg=(
+                "label",
+                lambda s: int((s == "negative").sum()),
+            ),
+        )
+        .reset_index()
+    )
 
 
-def decayed_sentiment(news: pd.DataFrame, symbol: str, times, half_life_min: float = 30.0) -> np.ndarray:
-    """Chỉ số cảm xúc tích luỹ tại các thời điểm `times`: tổng điểm tin (đã đăng trước thời điểm đó)
-    nhân 0.5^(tuổi tin / chu kỳ bán rã). Không dùng tin tương lai nên không rò rỉ thông tin."""
-    times = pd.DatetimeIndex(times)
-    sub = news[news["symbol"] == symbol]
+def decayed_sentiment(
+    news: pd.DataFrame,
+    symbol: str,
+    times,
+    half_life_min: float = 30.0,
+) -> np.ndarray:
+    """Tính chỉ số cảm xúc tích lũy tại các thời điểm times.
+
+    Chỉ sử dụng tin đã được công bố trước hoặc tại thời điểm tính.
+    Tin càng cũ càng giảm trọng số theo chu kỳ bán rã half_life_min.
+    """
+    times = pd.DatetimeIndex(
+        pd.to_datetime(times, utc=True)
+    )
+
+    sub = news[news["symbol"] == symbol].copy()
+
     if sub.empty or len(times) == 0:
         return np.zeros(len(times))
-    return _decay_matrix(sub["published_at"], sub["score"].to_numpy(float), times, half_life_min)
+
+    if half_life_min <= 0:
+        raise ValueError("half_life_min phải lớn hơn 0.")
+
+    sub["published_at"] = pd.to_datetime(
+        sub["published_at"],
+        utc=True,
+        errors="coerce",
+    )
+    sub = sub.dropna(subset=["published_at"])
+
+    if sub.empty:
+        return np.zeros(len(times))
+
+    return _decay_matrix(
+        sub["published_at"],
+        sub["score"].to_numpy(dtype=float),
+        times,
+        half_life_min,
+    )
 
 
-def _decay_matrix(pub: pd.Series, scores: np.ndarray, times: pd.DatetimeIndex, half_life_min: float) -> np.ndarray:
-    pub_s = (pub - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().to_numpy()
-    ev_s = np.asarray((times - pd.Timestamp("1970-01-01", tz="UTC")).total_seconds())
-    age_min = (ev_s[:, None] - pub_s[None, :]) / 60.0
-    w = np.where(age_min >= 0, 0.5 ** (np.clip(age_min, 0, None) / half_life_min), 0.0)
-    return w @ scores
+def _decay_matrix(
+    pub: pd.Series,
+    scores: np.ndarray,
+    times: pd.DatetimeIndex,
+    half_life_min: float,
+) -> np.ndarray:
+    """Tính tổng điểm tin có trọng số suy giảm theo thời gian."""
+    if half_life_min <= 0:
+        raise ValueError("half_life_min phải lớn hơn 0.")
+
+    pub = pd.to_datetime(pub, utc=True)
+    times = pd.DatetimeIndex(pd.to_datetime(times, utc=True))
+
+    epoch = pd.Timestamp("1970-01-01", tz="UTC")
+
+    pub_seconds = (
+        pub - epoch
+    ).dt.total_seconds().to_numpy()
+
+    event_seconds = np.asarray(
+        (times - epoch).total_seconds()
+    )
+
+    age_min = (
+        event_seconds[:, None] - pub_seconds[None, :]
+    ) / 60.0
+
+    weights = np.where(
+        age_min >= 0,
+        0.5 ** (
+            np.clip(age_min, 0, None) / half_life_min
+        ),
+        0.0,
+    )
+
+    return weights @ scores
 
 
-# ----------------------------------------------------------- 1. event study
-def event_study(news: pd.DataFrame, prices: pd.DataFrame, horizons=(1, 3, 5), baseline: str = "floor") -> pd.DataFrame:
-    """Mỗi dòng: một tin x một chân trời k (số cửa sổ).
+# ---------------------------------------------------------------------------
+# 1. Event study: đối chiếu tin tức với biến động giá
+# ---------------------------------------------------------------------------
 
-    Quy tắc thời gian (tin đăng lúc t, W = WINDOW_SECONDS):
-      baseline="floor" (mặc định): P0 = giá cuối cửa sổ kết thúc tại floor_W(t) <= t.
-      baseline="next": P0 = giá cuối cửa sổ kế tiếp, sau khi tin được đăng.
-    Pk = giá cuối cửa sổ thứ k sau mốc cơ sở; thời lượng = k * W giây.
-    excess = % đổi giá P0 -> Pk trừ trung bình của nhóm cổ phiếu so sánh (lợi suất điều chỉnh theo nhóm,
-    `peer_ret` = trung bình lợi suất của các mã còn lại cùng khoảng P0 -> Pk).
+def _ceil_window(
+    timestamp: pd.Timestamp,
+    window_seconds: int = W,
+) -> pd.Timestamp:
+    """Làm tròn timestamp lên mốc kết thúc cửa sổ kế tiếp hoặc hiện tại."""
+    return timestamp.ceil(f"{window_seconds}s")
 
-    Không dùng dữ liệu tương lai: cả P0 lẫn giá của nhóm so sánh đều lấy ở mốc <= thời điểm tin (baseline="floor")
-    hoặc > thời điểm tin (baseline="next"); chỉ Pk (sau tin) đóng vai trò biến kết quả."""
-    cols = ["news_id", "symbol", "published_at", "label", "score", "k", "ret", "peer_ret", "excess"]
+
+def event_study(
+    news: pd.DataFrame,
+    prices: pd.DataFrame,
+    horizons=(1, 3, 5),
+    baseline: str = "floor",
+) -> pd.DataFrame:
+    """Đo biến động giá sau tin và điều chỉnh theo nhóm cổ phiếu so sánh.
+
+    Mỗi dòng kết quả tương ứng một tin x một chân trời k.
+
+    Quy ước timestamp:
+    - Timestamp giá là thời điểm kết thúc cửa sổ giá đã hoàn tất.
+    - W là độ dài cửa sổ giá, mặc định lấy từ cfg.WINDOW_SECONDS.
+
+    baseline="floor" (mặc định):
+    - P0: giá đóng cửa tại mốc cửa sổ gần nhất không muộn hơn thời điểm tin.
+    - Với chân trời k, thời điểm mục tiêu là published_at + k * W.
+    - Pk: giá đóng cửa tại mốc cửa sổ đầu tiên không sớm hơn thời điểm mục tiêu.
+
+    baseline="next":
+    - P0: giá đóng cửa của cửa sổ đầy đủ đầu tiên kết thúc sau thời điểm tin.
+    - Pk: giá đóng cửa tại k cửa sổ tiếp theo sau P0.
+
+    ret:
+        Phần trăm thay đổi giá của mã có tin từ P0 đến Pk.
+
+    peer_ret:
+        Trung bình phần trăm thay đổi giá của các mã còn lại trong cùng
+        khoảng P0 đến Pk.
+
+    excess:
+        ret - peer_ret.
+
+    excess là lợi suất điều chỉnh theo nhóm cổ phiếu so sánh, không phải
+    lợi suất vượt thị trường. Nếu chỉ có một mã được theo dõi, peer_ret
+    được đặt bằng 0 và excess bằng lợi suất thô.
+
+    Không nội suy giá tại các timestamp bị thiếu. Nếu không có đúng mốc
+    P0 hoặc Pk cần thiết thì bỏ qua cặp quan sát đó.
+    """
+    columns = [
+        "news_id",
+        "symbol",
+        "published_at",
+        "label",
+        "score",
+        "k",
+        "ret",
+        "peer_ret",
+        "excess",
+    ]
+
     if news.empty or prices.empty:
-        return pd.DataFrame(columns=cols)
+        return pd.DataFrame(columns=columns)
+
+    if baseline not in {"floor", "next"}:
+        raise ValueError(
+            "baseline chỉ nhận 'floor' hoặc 'next'."
+        )
+
+    if W <= 0:
+        raise ValueError("WINDOW_SECONDS phải lớn hơn 0.")
+
     wide = pivot_close(prices)
+
+    if wide.empty:
+        return pd.DataFrame(columns=columns)
+
+    # Đảm bảo chỉ mục giá và thời điểm tin cùng chuẩn UTC.
+    wide.index = pd.to_datetime(wide.index, utc=True)
+    wide = wide.sort_index()
+
+    d = news.copy()
+    d["published_at"] = pd.to_datetime(
+        d["published_at"],
+        utc=True,
+        errors="coerce",
+    )
+    d = d.dropna(subset=["published_at"])
+
     rows = []
-    for r in news.itertuples():
-        if r.symbol not in wide.columns:
+    window_delta = pd.Timedelta(seconds=W)
+
+    for r in d.itertuples():
+        symbol = r.symbol
+
+        if symbol not in wide.columns:
             continue
-        base = r.published_at.floor(f"{W}s") + (pd.Timedelta(seconds=W) if baseline == "next" else pd.Timedelta(0))
+
+        published_at = r.published_at
+
+        if baseline == "floor":
+            # P0 là giá đóng cửa gần nhất không muộn hơn thời điểm tin.
+            base = published_at.floor(f"{W}s")
+
+        else:
+            # P0 là cửa sổ đầy đủ đầu tiên kết thúc sau thời điểm tin.
+            # Nếu tin đúng biên cửa sổ, vẫn phải chờ cửa sổ kế tiếp hoàn tất.
+            base = (
+                _ceil_window(published_at, W)
+                + window_delta
+                if published_at == _ceil_window(published_at, W)
+                else _ceil_window(published_at, W) + window_delta
+            )
+
         if base not in wide.index:
             continue
-        others = [c for c in wide.columns if c != r.symbol]
-        p0 = wide.at[base, r.symbol]
+
+        p0 = wide.at[base, symbol]
+
+        if pd.isna(p0) or p0 <= 0:
+            continue
+
+        others = [
+            col for col in wide.columns
+            if col != symbol
+        ]
+
         for k in horizons:
-            tk = base + pd.Timedelta(seconds=W * k)
-            if tk not in wide.index or pd.isna(p0) or pd.isna(wide.at[tk, r.symbol]):
+            if not isinstance(k, (int, np.integer)) or k <= 0:
                 continue
-            ret = (wide.at[tk, r.symbol] / p0 - 1) * 100
-            mkt = ((wide.loc[tk, others] / wide.loc[base, others] - 1) * 100).mean(skipna=True)
-            if not others and len(cfg.SYMBOLS) == 1:  # chỉ theo dõi 1 mã: không có nhóm so sánh, dùng lợi suất thô
-                mkt = 0.0
-            if pd.isna(mkt):
+
+            if baseline == "floor":
+                # Mốc mục tiêu đúng k cửa sổ sau thời điểm công bố.
+                # Dùng ceil để không lấy giá đóng cửa trước khi đủ k*W.
+                target_time = published_at + window_delta * int(k)
+                target = _ceil_window(target_time, W)
+            else:
+                target = base + window_delta * int(k)
+
+            if target not in wide.index:
                 continue
-            rows.append({"news_id": r.news_id, "symbol": r.symbol, "published_at": r.published_at,
-                         "label": r.label, "score": r.score, "k": k, "ret": ret,
-                         "peer_ret": mkt, "excess": ret - mkt})
-    return pd.DataFrame(rows, columns=cols)
+
+            pk = wide.at[target, symbol]
+
+            if pd.isna(pk) or pk <= 0:
+                continue
+
+            ret = (pk / p0 - 1) * 100
+
+            if others:
+                base_peers = wide.loc[base, others]
+                target_peers = wide.loc[target, others]
+
+                peer_returns = (
+                    target_peers / base_peers - 1
+                ) * 100
+
+                peer_ret = peer_returns.replace(
+                    [np.inf, -np.inf],
+                    np.nan,
+                ).mean(skipna=True)
+            else:
+                # Chỉ có một mã: không tồn tại nhóm so sánh.
+                peer_ret = 0.0
+
+            if pd.isna(peer_ret):
+                continue
+
+            rows.append(
+                {
+                    "news_id": r.news_id,
+                    "symbol": symbol,
+                    "published_at": published_at,
+                    "label": r.label,
+                    "score": r.score,
+                    "k": int(k),
+                    "ret": float(ret),
+                    "peer_ret": float(peer_ret),
+                    "excess": float(ret - peer_ret),
+                }
+            )
+
+    return pd.DataFrame(rows, columns=columns)
 
 
 def _clusters(g: pd.DataFrame) -> pd.DataFrame:
-    """Gộp các tin cùng mã, cùng cửa sổ: chúng dùng chung MỘT giá trị kết quả (cùng P0 và Pk) nên chỉ là một quan sát độc lập.
+    """Gộp tin cùng mã, cùng cửa sổ thành một cụm quan sát.
 
-    Trả về mỗi cụm một dòng: score = trung bình điểm các tin trong cụm, excess = giá trị kết quả chung, n_news = số tin."""
-    pub = pd.to_datetime(g["published_at"])
-    pub = pub.dt.tz_localize("UTC") if pub.dt.tz is None else pub
-    d = g.assign(_window=pub.dt.floor(f"{W}s"))
-    return d.groupby(["symbol", "_window"], as_index=False).agg(score=("score", "mean"), excess=("excess", "first"), n_news=("news_id", "count"))
+    Các tin cùng mã và cùng cửa sổ có thể dùng chung một giá trị kết quả
+    giá. Vì vậy, không nên coi từng tin trong cụm là quan sát độc lập.
+    """
+    pub = pd.to_datetime(g["published_at"], utc=True)
+
+    d = g.assign(
+        _window=pub.dt.floor(f"{W}s")
+    )
+
+    return (
+        d.groupby(
+            ["symbol", "_window"],
+            as_index=False,
+        )
+        .agg(
+            score=("score", "mean"),
+            excess=("excess", "first"),
+            n_news=("news_id", "count"),
+        )
+    )
 
 
 def _sessions(g: pd.DataFrame) -> int:
-    """Số phiên giao dịch khác nhau (ngày lịch theo giờ New York) có tin."""
-    pub = pd.to_datetime(g["published_at"])
-    pub = pub.dt.tz_localize("UTC") if pub.dt.tz is None else pub
-    return int(pub.dt.tz_convert("America/New_York").dt.date.nunique())
+    """Đếm số phiên/ngày giao dịch New York có tin."""
+    pub = pd.to_datetime(g["published_at"], utc=True)
+
+    return int(
+        pub.dt.tz_convert("America/New_York")
+        .dt.date.nunique()
+    )
 
 
-def summarize_event_study(ev: pd.DataFrame) -> pd.DataFrame:
-    """Tóm tắt theo chân trời k. `n` là số tin; kết luận thống kê dựa trên CỤM độc lập (mã x cửa sổ), không dựa trên số tin.
+def summarize_event_study(
+    ev: pd.DataFrame,
+) -> pd.DataFrame:
+    """Tóm tắt kết quả event study theo từng chân trời k.
 
-    p_perm / p_hit tính trên từng tin (giả định các tin độc lập, thường quá lạc quan); p_perm_cluster / p_hit_cluster tính trên cụm.
-    p_bonf và enough_n dùng bản theo cụm: enough_n yêu cầu đủ số cụm (>= MIN_N_FOR_INFERENCE) VÀ đủ số phiên (>= MIN_SESSIONS_FOR_INFERENCE)."""
-    cols = ["k", "n", "enough_n", "spearman", "pearson", "p_perm", "p_bonf", "mean_excess_pos", "mean_excess_neg", "hits", "n_signed", "hit_rate", "p_hit",
-            "n_clusters", "n_sessions", "p_perm_cluster", "hits_cluster", "n_signed_cluster", "p_hit_cluster", "spearman_cluster"]
+    n:
+        Số cặp tin - giá.
+
+    n_clusters:
+        Số cụm độc lập gần đúng theo mã x cửa sổ.
+
+    p_perm_cluster và p_hit_cluster:
+        Kiểm định tính trên các cụm, hạn chế việc đếm lặp các tin cùng
+        chia sẻ một kết quả giá.
+
+    enough_n:
+        Chỉ báo dữ liệu có đạt đồng thời ngưỡng số cụm và số phiên
+        theo cấu hình hay chưa.
+    """
+    columns = [
+        "k",
+        "n",
+        "enough_n",
+        "spearman",
+        "pearson",
+        "p_perm",
+        "p_bonf",
+        "mean_excess_pos",
+        "mean_excess_neg",
+        "hits",
+        "n_signed",
+        "hit_rate",
+        "p_hit",
+        "n_clusters",
+        "n_sessions",
+        "p_perm_cluster",
+        "hits_cluster",
+        "n_signed_cluster",
+        "p_hit_cluster",
+        "spearman_cluster",
+    ]
+
+    if ev.empty:
+        return pd.DataFrame(columns=columns)
+
+    n_tests = ev["k"].nunique()
     rows = []
-    n_tests = ev["k"].nunique()  # số chân trời đã thử: hiệu chỉnh Bonferroni để tránh "thử nhiều, chọn cái đẹp"
+
     for k, g in ev.groupby("k"):
-        st = correlation_stats(g["score"], g["excess"], groups=g["symbol"])
+        st = correlation_stats(
+            g["score"],
+            g["excess"],
+            groups=g["symbol"],
+        )
+
         cl = _clusters(g)
-        stc = correlation_stats(cl["score"], cl["excess"], groups=cl["symbol"])
+
+        stc = correlation_stats(
+            cl["score"],
+            cl["excess"],
+            groups=cl["symbol"],
+        )
+
         sessions = _sessions(g)
-        signed_c = cl[(cl["score"] != 0) & (cl["excess"] != 0)]
-        hits_c = int((np.sign(signed_c["score"]) == np.sign(signed_c["excess"])).sum())
-        signed = g[(g["label"] != "neutral") & (g["excess"] != 0)]
-        hits = int((np.sign(signed["score"]) == np.sign(signed["excess"])).sum())
-        p_c = stc["p_perm"]
-        rows.append({"spearman_cluster": stc["spearman"], "k": int(k), "n": st["n"], "n_clusters": int(len(cl)), "n_sessions": sessions, "p_perm_cluster": p_c,
-                     "hits_cluster": hits_c, "n_signed_cluster": int(len(signed_c)), "p_hit_cluster": binom_two_sided(hits_c, len(signed_c)),
-                     "enough_n": len(cl) >= cfg.MIN_N_FOR_INFERENCE and sessions >= cfg.MIN_SESSIONS_FOR_INFERENCE,
-                     "spearman": st["spearman"], "pearson": st["pearson"],
-                     "p_perm": st["p_perm"], "p_bonf": min(1.0, p_c * n_tests) if not math.isnan(p_c) else float("nan"),
-                     "mean_excess_pos": g.loc[g["label"] == "positive", "excess"].mean(),
-                     "mean_excess_neg": g.loc[g["label"] == "negative", "excess"].mean(),
-                     "hits": hits, "n_signed": len(signed),
-                     "hit_rate": hits / len(signed) if len(signed) else float("nan"),
-                     "p_hit": binom_two_sided(hits, len(signed))})
-    return pd.DataFrame(rows, columns=cols)
+
+        signed_cluster = cl[
+            (cl["score"] != 0)
+            & (cl["excess"] != 0)
+        ]
+
+        hits_cluster = int(
+            (
+                np.sign(signed_cluster["score"])
+                == np.sign(signed_cluster["excess"])
+            ).sum()
+        )
+
+        signed = g[
+            (g["label"] != "neutral")
+            & (g["excess"] != 0)
+        ]
+
+        hits = int(
+            (
+                np.sign(signed["score"])
+                == np.sign(signed["excess"])
+            ).sum()
+        )
+
+        p_cluster = stc["p_perm"]
+
+        rows.append(
+            {
+                "k": int(k),
+                "n": st["n"],
+                "enough_n": (
+                    len(cl) >= cfg.MIN_N_FOR_INFERENCE
+                    and sessions >= cfg.MIN_SESSIONS_FOR_INFERENCE
+                ),
+                "spearman": st["spearman"],
+                "pearson": st["pearson"],
+                "p_perm": st["p_perm"],
+                "p_bonf": (
+                    min(1.0, p_cluster * n_tests)
+                    if not math.isnan(p_cluster)
+                    else float("nan")
+                ),
+                "mean_excess_pos": g.loc[
+                    g["label"] == "positive",
+                    "excess",
+                ].mean(),
+                "mean_excess_neg": g.loc[
+                    g["label"] == "negative",
+                    "excess",
+                ].mean(),
+                "hits": hits,
+                "n_signed": len(signed),
+                "hit_rate": (
+                    hits / len(signed)
+                    if len(signed)
+                    else float("nan")
+                ),
+                "p_hit": binom_two_sided(
+                    hits,
+                    len(signed),
+                ),
+                "n_clusters": int(len(cl)),
+                "n_sessions": sessions,
+                "p_perm_cluster": p_cluster,
+                "hits_cluster": hits_cluster,
+                "n_signed_cluster": int(len(signed_cluster)),
+                "p_hit_cluster": binom_two_sided(
+                    hits_cluster,
+                    len(signed_cluster),
+                ),
+                "spearman_cluster": stc["spearman"],
+            }
+        )
+
+    return pd.DataFrame(rows, columns=columns)
 
 
-def inference_limits(sm: pd.DataFrame, n_news: int) -> list[str]:
-    """Các giới hạn của kiểm định tin–giá, kèm CON SỐ cụ thể của lần chạy này (dùng cho báo cáo và dashboard)."""
+def inference_limits(
+    sm: pd.DataFrame,
+    n_news: int,
+) -> list[str]:
+    """Trả về các giới hạn kiểm định kèm số liệu của lần chạy hiện tại."""
     if sm.empty:
         return ["Chưa có cặp tin–giá nào để kiểm định."]
-    r = sm.iloc[0]
+
     gate = bool(sm["enough_n"].any())
-    head = (f"Dữ liệu: {n_news} tin → {int(sm['n_clusters'].max())} cụm độc lập (mã × cửa sổ), {int(sm['n_sessions'].max())} phiên giao dịch. "
-            f"Ngưỡng kết luận: ≥ {cfg.MIN_N_FOR_INFERENCE} cụm và ≥ {cfg.MIN_SESSIONS_FOR_INFERENCE} phiên → "
-            + ("ĐỦ ở ít nhất một chân trời." if gate else "CHƯA ĐỦ: chỉ là mô tả, không kết luận thống kê."))
-    return [head,
-            "Tin cùng mã cùng cửa sổ dùng chung một giá trị kết quả nên số quan sát độc lập là số cụm, không phải số tin; p theo tin (`p_perm`, `p_hit`) thường quá lạc quan.",
-            "Các chân trời k = 1, 3, 5 chồng lấn nhau và các tin liên tiếp chồng lấn khoảng quan sát, nên các phép thử không độc lập; Bonferroni chỉ hiệu chỉnh theo số chân trời, "
-            "chưa hiệu chỉnh cho các phân tích khác (trạng thái tích luỹ, theo ngày) và hai mô hình.",
-            "Lợi suất điều chỉnh theo nhóm lấy các mã còn lại làm tham chiếu và 5 mã tương quan cao, nên kết quả của các mã không độc lập chéo; hoán vị trong từng mã không phá được phụ thuộc theo thời điểm.",
-            "Số phiên ít thì biến động chung của thị trường trong vài phiên chi phối kết quả; không suy rộng sang thời kỳ khác.",
-            "Sức mạnh kiểm định thấp khi mẫu nhỏ: không có ý nghĩa thống kê không có nghĩa là không có tác động. Kết quả chỉ mô tả mối quan hệ, không chứng minh quan hệ nhân quả."]
+
+    head = (
+        f"Dữ liệu: {n_news} tin → "
+        f"{int(sm['n_clusters'].max())} cụm độc lập "
+        f"(mã × cửa sổ), "
+        f"{int(sm['n_sessions'].max())} phiên giao dịch. "
+        f"Ngưỡng đánh giá: ≥ {cfg.MIN_N_FOR_INFERENCE} cụm "
+        f"và ≥ {cfg.MIN_SESSIONS_FOR_INFERENCE} phiên → "
+        + (
+            "ĐỦ ở ít nhất một chân trời."
+            if gate
+            else "CHƯA ĐỦ: chỉ nên mô tả, chưa kết luận thống kê."
+        )
+    )
+
+    return [
+        head,
+        (
+            "Tin cùng mã cùng cửa sổ có thể dùng chung một giá trị kết quả; "
+            "vì vậy số cụm độc lập quan trọng hơn số tin. "
+            "p theo tin (p_perm, p_hit) có thể quá lạc quan."
+        ),
+        (
+            "Các chân trời k = 1, 3, 5 có khoảng quan sát chồng lấn; "
+            "các tin liên tiếp cũng có thể chồng lấn khoảng quan sát. "
+            "Bonferroni chỉ hiệu chỉnh theo số chân trời, chưa hiệu chỉnh "
+            "cho các phân tích khác và các mô hình khác."
+        ),
+        (
+            "Lợi suất điều chỉnh theo nhóm dùng các mã còn lại làm tham chiếu. "
+            "Nếu các mã tương quan cao, kết quả không độc lập chéo; "
+            "hoán vị trong từng mã không loại bỏ hoàn toàn phụ thuộc theo thời điểm."
+        ),
+        (
+            "Số phiên ít khiến biến động chung của thị trường trong một vài "
+            "phiên có thể chi phối kết quả; không nên suy rộng sang thời kỳ khác."
+        ),
+        (
+            "Sức mạnh kiểm định thấp khi mẫu nhỏ. Không có ý nghĩa thống kê "
+            "không đồng nghĩa với việc không tồn tại mối liên hệ. "
+            "Kết quả chỉ mô tả mối liên hệ, không chứng minh quan hệ nhân quả "
+            "hoặc khả năng dự báo."
+        ),
+    ]
 
 
-# ------------------------------------------- 2. cảm xúc tích luỹ -> giá cửa sổ kế
-def state_panel(news: pd.DataFrame, prices: pd.DataFrame, half_life_min: float = 30.0, horizon: int = 1) -> pd.DataFrame:
-    """Bảng (mã x cuối cửa sổ): x = chỉ số cảm xúc tích luỹ tại thời điểm đó,
-    y = % đổi giá điều chỉnh theo nhóm so sánh trong `horizon` cửa sổ kế tiếp."""
-    cols = ["symbol", "timestamp", "sentiment", "fwd_excess"]
+# ---------------------------------------------------------------------------
+# 2. Cảm xúc tích lũy và biến động giá cửa sổ kế tiếp
+# ---------------------------------------------------------------------------
+
+def state_panel(
+    news: pd.DataFrame,
+    prices: pd.DataFrame,
+    half_life_min: float = 30.0,
+    horizon: int = 1,
+) -> pd.DataFrame:
+    """Tạo bảng mã x timestamp để phân tích cảm xúc tích lũy.
+
+    sentiment:
+        Chỉ số cảm xúc tích lũy tại timestamp, chỉ dùng tin đã xuất hiện
+        trước hoặc tại timestamp.
+
+    fwd_excess:
+        Phần trăm thay đổi giá điều chỉnh theo nhóm so sánh trong horizon
+        cửa sổ kế tiếp. Đây là biến kết quả để phân tích mối liên hệ,
+        không phải dự báo giá.
+    """
+    columns = [
+        "symbol",
+        "timestamp",
+        "sentiment",
+        "fwd_excess",
+    ]
+
     if prices.empty:
-        return pd.DataFrame(columns=cols)
+        return pd.DataFrame(columns=columns)
+
+    if horizon <= 0:
+        raise ValueError("horizon phải lớn hơn 0.")
+
     wide = pivot_close(prices)
+
+    if wide.empty:
+        return pd.DataFrame(columns=columns)
+
+    wide.index = pd.to_datetime(wide.index, utc=True)
+    wide = wide.sort_index()
+
     fwd = (wide.shift(-horizon) / wide - 1) * 100
+
     out = []
+
     for sym in wide.columns:
-        others = fwd.drop(columns=[sym]).mean(axis=1)
-        x = decayed_sentiment(news, sym, wide.index, half_life_min)
-        out.append(pd.DataFrame({"symbol": sym, "timestamp": wide.index, "sentiment": x,
-                                 "fwd_excess": (fwd[sym] - others).to_numpy()}))
-    return pd.concat(out).dropna(subset=["fwd_excess"]).reset_index(drop=True)
+        peer_prices = fwd.drop(columns=[sym])
+
+        if peer_prices.empty:
+            # Không có mã so sánh: không thể tính excess theo nhóm.
+            continue
+
+        peer_returns = peer_prices.mean(axis=1)
+
+        sentiment = decayed_sentiment(
+            news,
+            sym,
+            wide.index,
+            half_life_min,
+        )
+
+        out.append(
+            pd.DataFrame(
+                {
+                    "symbol": sym,
+                    "timestamp": wide.index,
+                    "sentiment": sentiment,
+                    "fwd_excess": (
+                        fwd[sym] - peer_returns
+                    ).to_numpy(),
+                }
+            )
+        )
+
+    if not out:
+        return pd.DataFrame(columns=columns)
+
+    return (
+        pd.concat(out, ignore_index=True)
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna(subset=["fwd_excess"])
+        .reset_index(drop=True)
+    )
 
 
-def state_analysis(news: pd.DataFrame, prices: pd.DataFrame, half_life_min: float = 30.0, horizon: int = 1) -> tuple[dict, pd.DataFrame]:
-    panel = state_panel(news, prices, half_life_min, horizon)
+def state_analysis(
+    news: pd.DataFrame,
+    prices: pd.DataFrame,
+    half_life_min: float = 30.0,
+    horizon: int = 1,
+) -> tuple[dict, pd.DataFrame]:
+    """Phân tích tương quan giữa cảm xúc tích lũy và biến động giá kế tiếp."""
+    panel = state_panel(
+        news,
+        prices,
+        half_life_min,
+        horizon,
+    )
+
     if panel.empty:
         return {"n": 0}, panel
+
     d = panel.copy()
-    for c in ("sentiment", "fwd_excess"):  # khử trung bình theo từng mã (loại khác biệt cố định giữa các mã)
-        d[c] = d[c] - d.groupby("symbol")[c].transform("mean")
-    return correlation_stats(d["sentiment"], d["fwd_excess"], groups=d["symbol"]), panel
+
+    # Khử trung bình theo từng mã để giảm ảnh hưởng khác biệt cố định
+    # giữa các mã cổ phiếu.
+    for column in ("sentiment", "fwd_excess"):
+        d[column] = (
+            d[column]
+            - d.groupby("symbol")[column].transform("mean")
+        )
+
+    stats = correlation_stats(
+        d["sentiment"],
+        d["fwd_excess"],
+        groups=d["symbol"],
+    )
+
+    return stats, panel
 
 
-# ------------------------------------------------------------ tóm tắt theo mã
-def symbol_summary(news: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
+# ---------------------------------------------------------------------------
+# Tóm tắt theo mã cổ phiếu
+# ---------------------------------------------------------------------------
+
+def symbol_summary(
+    news: pd.DataFrame,
+    prices: pd.DataFrame,
+) -> pd.DataFrame:
+    """Tổng hợp số tin, cảm xúc và biến động giá theo từng mã đang theo dõi."""
     rows = []
-    wide = pivot_close(prices) if not prices.empty else pd.DataFrame()
-    tot = (wide.iloc[-1] / wide.iloc[0] - 1) * 100 if len(wide) >= 2 else pd.Series(dtype=float)
+
+    wide = (
+        pivot_close(prices)
+        if not prices.empty
+        else pd.DataFrame()
+    )
+
+    if len(wide) >= 2:
+        total_return = (
+            wide.iloc[-1] / wide.iloc[0] - 1
+        ) * 100
+    else:
+        total_return = pd.Series(dtype=float)
+
     for sym in cfg.SYMBOLS:
-        n = news[news["symbol"] == sym]
-        rows.append({
-            "symbol": sym, "so_tin": len(n),
-            "diem_tb": n["score"].mean() if len(n) else float("nan"),
-            "ty_le_tich_cuc": (n["label"] == "positive").mean() if len(n) else float("nan"),
-            "ty_le_tieu_cuc": (n["label"] == "negative").mean() if len(n) else float("nan"),
-            "doi_gia_%": float(tot.get(sym, float("nan"))),
-            "doi_gia_dieu_chinh_nhom_%": float(tot.get(sym, float("nan")) - tot.drop(sym, errors="ignore").mean()) if len(tot) else float("nan"),
-        })
+        symbol_news = news[
+            news["symbol"] == sym
+        ]
+
+        raw_return = float(
+            total_return.get(sym, float("nan"))
+        )
+
+        peer_returns = total_return.drop(
+            sym,
+            errors="ignore",
+        )
+
+        peer_return = (
+            float(peer_returns.mean())
+            if len(peer_returns)
+            else float("nan")
+        )
+
+        adjusted_return = (
+            raw_return - peer_return
+            if not math.isnan(raw_return)
+            and not math.isnan(peer_return)
+            else float("nan")
+        )
+
+        rows.append(
+            {
+                "symbol": sym,
+                "so_tin": len(symbol_news),
+                "diem_tb": (
+                    symbol_news["score"].mean()
+                    if len(symbol_news)
+                    else float("nan")
+                ),
+                "ty_le_tich_cuc": (
+                    (symbol_news["label"] == "positive").mean()
+                    if len(symbol_news)
+                    else float("nan")
+                ),
+                "ty_le_tieu_cuc": (
+                    (symbol_news["label"] == "negative").mean()
+                    if len(symbol_news)
+                    else float("nan")
+                ),
+                "doi_gia_%": raw_return,
+                "doi_gia_dieu_chinh_nhom_%": adjusted_return,
+            }
+        )
+
     return pd.DataFrame(rows)
 
 
-# ------------------------------------------------------- 3. phân tích theo ngày
-def daily_analysis(news: pd.DataFrame, daily: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Mỗi tin được gán vào 'ngày phản ứng' R: phiên đầu tiên đóng cửa sau thời điểm đăng tin
-    (tin sau 16:00 giờ New York hoặc cuối tuần/lễ chuyển sang phiên kế tiếp).
-    ex_same = đổi giá điều chỉnh theo nhóm so sánh của ngày R (có thể gồm phần trước khi tin ra); ex_next = của ngày R+1 (không rò rỉ)."""
+# ---------------------------------------------------------------------------
+# 3. Phân tích theo ngày
+# ---------------------------------------------------------------------------
+
+def daily_analysis(
+    news: pd.DataFrame,
+    daily: pd.DataFrame,
+) -> tuple[pd.DataFrame, dict]:
+    """Đối chiếu cảm xúc tin tức với biến động giá theo ngày.
+
+    Mỗi tin được gán vào ngày phản ứng R: phiên đầu tiên đóng cửa sau
+    thời điểm đăng tin. Tin đăng sau giờ đóng cửa hoặc vào cuối tuần/ngày
+    nghỉ sẽ được gán sang phiên tiếp theo có trong dữ liệu giá.
+
+    ex_same:
+        Biến động điều chỉnh theo nhóm của ngày R. Chỉ tiêu này có thể
+        bao gồm biến động xảy ra trước thời điểm tin được công bố.
+
+    ex_next:
+        Biến động điều chỉnh theo nhóm của ngày R+1. Đây là khoảng thời
+        gian sau ngày phản ứng R, nhưng vẫn không đủ để khẳng định nhân quả.
+    """
     if news.empty or daily.empty:
         return pd.DataFrame(), {}
+
     d = daily.copy()
-    d["date"] = pd.to_datetime(d["date"])
-    close = d.pivot(index="date", columns="symbol", values="close").sort_index()
-    ret = close.pct_change() * 100
-    exc = pd.DataFrame({s: ret[s] - ret.drop(columns=[s]).mean(axis=1) for s in ret.columns})
-    et = news["published_at"].dt.tz_convert("America/New_York")
-    asof = (et + pd.Timedelta(hours=8)).dt.tz_localize(None).dt.normalize()  # 16:00 ET + 8h = nửa đêm
-    dates = exc.index
-    pos = dates.searchsorted(asof.to_numpy())
-    n2 = news.assign(pos=pos)
-    n2 = n2[n2["pos"] < len(dates)]
-    n2["R"] = dates[n2["pos"].to_numpy()]
-    agg = n2.groupby(["symbol", "R", "pos"]).agg(sentiment=("score", "mean"), n_news=("score", "size")).reset_index()
-    agg["ex_same"] = [exc.at[r.R, r.symbol] if r.symbol in exc.columns else np.nan for r in agg.itertuples()]
-    agg["ex_next"] = [exc.iloc[r.pos + 1][r.symbol] if (r.pos + 1 < len(dates) and r.symbol in exc.columns) else np.nan
-                      for r in agg.itertuples()]
-    stats = {"same_day": correlation_stats(agg["sentiment"], agg["ex_same"], groups=agg["symbol"]),
-             "next_day": correlation_stats(agg["sentiment"], agg["ex_next"], groups=agg["symbol"])}
-    return agg.drop(columns="pos"), stats
+
+    d["date"] = pd.to_datetime(
+        d["date"],
+        errors="coerce",
+    )
+
+    d = d.dropna(subset=["date"])
+
+    close = (
+        d.pivot(
+            index="date",
+            columns="symbol",
+            values="close",
+        )
+        .sort_index()
+    )
+
+    if close.empty:
+        return pd.DataFrame(), {}
+
+    returns = close.pct_change() * 100
+
+    excess = pd.DataFrame(
+        {
+            symbol: (
+                returns[symbol]
+                - returns.drop(columns=[symbol]).mean(axis=1)
+            )
+            for symbol in returns.columns
+        },
+        index=returns.index,
+    )
+
+    published = pd.to_datetime(
+        news["published_at"],
+        utc=True,
+        errors="coerce",
+    )
+
+    # Chuyển giờ công bố sang New York. Cộng 8 giờ rồi chuẩn hóa
+    # để xác định ngày lịch chứa mốc đóng cửa 16:00 ET.
+    published_et = published.dt.tz_convert(
+        "America/New_York"
+    )
+
+    asof = (
+        published_et + pd.Timedelta(hours=8)
+    ).dt.tz_localize(None).dt.normalize()
+
+    dates = excess.index
+    positions = dates.searchsorted(asof.to_numpy())
+
+    n2 = news.copy()
+    n2["pos"] = positions
+    n2 = n2[n2["pos"] < len(dates)].copy()
+
+    if n2.empty:
+        return pd.DataFrame(), {}
+
+    n2["R"] = dates[
+        n2["pos"].to_numpy()
+    ]
+
+    agg = (
+        n2.groupby(
+            ["symbol", "R", "pos"]
+        )
+        .agg(
+            sentiment=("score", "mean"),
+            n_news=("score", "size"),
+        )
+        .reset_index()
+    )
+
+    agg["ex_same"] = [
+        (
+            excess.at[row.R, row.symbol]
+            if row.symbol in excess.columns
+            else np.nan
+        )
+        for row in agg.itertuples()
+    ]
+
+    agg["ex_next"] = [
+        (
+            excess.iloc[row.pos + 1][row.symbol]
+            if (
+                row.pos + 1 < len(dates)
+                and row.symbol in excess.columns
+            )
+            else np.nan
+        )
+        for row in agg.itertuples()
+    ]
+
+    stats = {
+        "same_day": correlation_stats(
+            agg["sentiment"],
+            agg["ex_same"],
+            groups=agg["symbol"],
+        ),
+        "next_day": correlation_stats(
+            agg["sentiment"],
+            agg["ex_next"],
+            groups=agg["symbol"],
+        ),
+    }
+
+    return (
+        agg.drop(columns="pos"),
+        stats,
+    )
