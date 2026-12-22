@@ -61,8 +61,13 @@ def upsert(rows: list[dict], path=None) -> int:
     return len(rows)
 
 
-def load(path=None, model: str | None = None, since: str | None = None) -> pd.DataFrame:
-    """Đọc bảng news_scored; `since` (ISO UTC) giới hạn phạm vi để truy vấn nhanh khi dữ liệu lớn."""
+def load(
+    path=None,
+    model: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> pd.DataFrame:
+    """Đọc bảng news_scored; `since` và `until` (ISO UTC) lọc theo khoảng nửa mở [since, until)."""
     p = path or cfg.NEWS_DB
     try:
         with sqlite3.connect(p, timeout=10) as con:
@@ -73,13 +78,26 @@ def load(path=None, model: str | None = None, since: str | None = None) -> pd.Da
             if since:
                 clauses.append("published_at >= ?")
                 args.append(since)
+            if until:
+                clauses.append("published_at < ?")
+                args.append(until)
             q = "SELECT * FROM news_scored" + (" WHERE " + " AND ".join(clauses) if clauses else "")
             df = pd.read_sql_query(q, con, params=tuple(args))
     except (sqlite3.Error, pd.errors.DatabaseError):
         return pd.DataFrame(columns=COLUMNS)
     if not df.empty:
         df["published_at"] = pd.to_datetime(df["published_at"], utc=True, errors="coerce")
-        df = df.dropna(subset=["published_at"]).sort_values("published_at").reset_index(drop=True)
+        df = df.dropna(subset=["published_at"])
+        # Lọc lại bằng pandas UTC để chính xác cả khi chuỗi ISO có múi giờ khác nhau (+00:00 / Z).
+        if since:
+            since_ts = pd.to_datetime(since, utc=True, errors="coerce")
+            if pd.notna(since_ts):
+                df = df[df["published_at"] >= since_ts]
+        if until:
+            until_ts = pd.to_datetime(until, utc=True, errors="coerce")
+            if pd.notna(until_ts):
+                df = df[df["published_at"] < until_ts]
+        df = df.sort_values("published_at").reset_index(drop=True)
     return df
 
 

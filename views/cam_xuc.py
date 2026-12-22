@@ -17,6 +17,8 @@ RELEVANCE_LABELS = {
 }
 
 
+historical = ui.is_historical()
+
 st.caption(
     "Mô hình phân tích: FinBERT (văn bản tiếng Anh). "
     "Điểm cảm xúc = P(Tích cực) − P(Tiêu cực), "
@@ -24,21 +26,35 @@ st.caption(
     "Thời gian hiển thị theo giờ Việt Nam."
 )
 
-a, b = st.columns(2)
+if historical:
+    st.info(
+        f"Chế độ Historical: đang lọc tin FinBERT theo `published_at` trong khoảng "
+        f"{ui.range_label()} (giờ VN). Bảng `news_scored` chưa có `collected_at` tin cậy "
+        "nên chưa thể tái dựng chính xác những tin hệ thống đã biết tại một thời điểm trong quá khứ."
+    )
+    hours = 0
+    labels = st.multiselect(
+        "Loại cảm xúc trong danh sách",
+        list(ui.LABELS),
+        default=list(ui.LABELS),
+        format_func=ui.LABELS.get,
+    )
+else:
+    a, b = st.columns(2)
 
-hours = a.selectbox(
-    "Khoảng tin",
-    [6, 24, 72, 0],
-    index=1,
-    format_func=lambda h: f"{h} giờ qua" if h else "Tất cả",
-)
+    hours = a.selectbox(
+        "Khoảng tin",
+        [6, 24, 72, 0],
+        index=1,
+        format_func=lambda h: f"{h} giờ qua" if h else "Tất cả",
+    )
 
-labels = b.multiselect(
-    "Loại cảm xúc trong danh sách",
-    list(ui.LABELS),
-    default=list(ui.LABELS),
-    format_func=ui.LABELS.get,
-)
+    labels = b.multiselect(
+        "Loại cảm xúc trong danh sách",
+        list(ui.LABELS),
+        default=list(ui.LABELS),
+        format_func=ui.LABELS.get,
+    )
 
 
 def chart(sym, prices, news):
@@ -137,11 +153,12 @@ def render():
     news, unrelated = ui.load_news()
     prices = ui.load_prices()
 
-    if hours and len(news):
-        news = news[
-            news["published_at"]
-            >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours)
-        ].copy()
+    if hours and not historical:
+        cutoff = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours)
+        if len(news):
+            news = news[news["published_at"] >= cutoff].copy()
+        if len(unrelated):
+            unrelated = unrelated[unrelated["published_at"] >= cutoff].copy()
 
     if news.empty:
         news = pd.DataFrame(
@@ -184,14 +201,24 @@ def render():
         f"{news['score'].mean():+.2f}" if len(news) else "Chưa có",
     )
 
-    st.caption(
-        f"Không tính vào thống kê cảm xúc: {len(unrelated)} bản ghi "
-        "chỉ được gắn mã nhưng không nhắc đến công ty; "
-        f"{worker.get('skipped_language', 0)} bản ghi ngoài phạm vi "
-        "ngôn ngữ tiếng Anh và "
-        f"{worker.get('dead_lettered', 0)} tin lỗi chưa phân tích được "
-        "(theo trạng thái Worker)."
-    )
+    if historical:
+        st.caption(
+            f"Không tính vào thống kê cảm xúc: {len(unrelated)} bản ghi "
+            "chỉ được gắn mã (tag) trong khoảng ngày đã chọn."
+        )
+        st.caption(
+            "Số đếm ngôn ngữ bị bỏ qua / tin lỗi của FinBERT Worker chỉ thuộc "
+            "phiên chạy hiện tại nên không cộng vào thống kê Historical."
+        )
+    else:
+        st.caption(
+            f"Không tính vào thống kê cảm xúc: {len(unrelated)} bản ghi "
+            "chỉ được gắn mã nhưng không nhắc đến công ty; "
+            f"{worker.get('skipped_language', 0)} bản ghi ngoài phạm vi "
+            "ngôn ngữ tiếng Anh và "
+            f"{worker.get('dead_lettered', 0)} tin lỗi chưa phân tích được "
+            "(theo trạng thái Worker)."
+        )
 
     # ---------------------------------------------------------
     # 2. Thống kê theo mã cổ phiếu
@@ -233,7 +260,7 @@ def render():
 
     st.subheader("Giá cổ phiếu và cảm xúc tin tức theo thời gian")
 
-    if len(news) and len(prices):
+    if not historical and len(news) and len(prices):
         prices = prices[
             prices["timestamp"]
             >= news["published_at"].min() - pd.Timedelta(hours=1)

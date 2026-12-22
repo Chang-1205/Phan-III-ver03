@@ -9,6 +9,17 @@ from modules.sentiment import config as ncfg, price_link as pl
 
 selected = ui.symbols()
 ALL = f"Tất cả {len(selected)} mã"
+historical = ui.is_historical()
+
+if historical:
+    st.info(
+        f"Chế độ Historical: Event Study được tính lại trên giá Live và tin FinBERT "
+        f"thuộc khoảng {ui.range_label()} (giờ VN, không gồm Replay)."
+    )
+    st.caption(
+        "Lưu ý biên thời gian: tin đăng sát cuối ngày kết thúc có thể thiếu cửa sổ giá "
+        "sau tin (+1, +3, +5 phút) nếu nằm sang ngày kế tiếp. Tin tức được lọc theo `published_at`."
+    )
 
 st.caption(
     "Phân tích mối liên hệ giữa điểm cảm xúc tin tức và biến động giá. "

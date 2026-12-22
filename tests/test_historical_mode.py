@@ -1,0 +1,272 @@
+"""Kiểm thử chế độ Historical, lọc khoảng ngày VN->UTC, lọc nguồn Live và chống trộn Replay."""
+
+from __future__ import annotations
+
+from datetime import date
+import sqlite3
+
+import pandas as pd
+import pytest
+
+from modules import ui
+from modules.data_pipeline import config as acfg
+from modules.sentiment import config as ncfg
+from modules.sentiment import price_link as pl
+from modules.sentiment import storage
+
+
+def _seed_prices(db_path, rows):
+    with sqlite3.connect(db_path) as con:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS agg_prices ("
+            "symbol TEXT, timestamp TEXT, price REAL, volume INTEGER, "
+            "open REAL, high REAL, low REAL, trade_count INTEGER, "
+            "data_source TEXT, run_id TEXT, run_count INTEGER)"
+        )
+        con.executemany(
+            "INSERT INTO agg_prices VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
+        con.commit()
+
+
+def _seed_news(db_path, rows):
+    storage.upsert(rows, path=db_path)
+
+
+def test_vn_date_range_to_utc_single_and_multi_day():
+    # Ngày 21/12/2026 giờ VN = [2026-12-20 17:00:00Z, 2026-12-21 17:00:00Z)
+    start_utc, end_utc = ui.vn_date_range_to_utc(date(2026, 12, 21), date(2026, 12, 21))
+    assert ui.iso_utc(start_utc) == "2026-12-20T17:00:00Z"
+    assert ui.iso_utc(end_utc) == "2026-12-21T17:00:00Z"
+
+    # Khoảng nhiều ngày qua mốc cuối tháng/năm
+    start_utc, end_utc = ui.vn_date_range_to_utc(date(2026, 12, 31), date(2027, 1, 2))
+    assert ui.iso_utc(start_utc) == "2026-12-30T17:00:00Z"
+    assert ui.iso_utc(end_utc) == "2027-01-02T17:00:00Z"
+
+
+def test_vn_date_range_to_utc_rejects_inverted_range():
+    with pytest.raises(ValueError, match="không được lớn hơn"):
+        ui.vn_date_range_to_utc(date(2026, 12, 22), date(2026, 12, 21))
+
+
+def test_storage_load_filters_half_open_utc_range(tmp_path):
+    db = tmp_path / "news.db"
+    base = {
+        "symbol": "AAPL",
+        "provider": "alpaca",
+        "source": "benzinga",
+        "headline": "Apple news",
+        "summary": "Apple summary",
+        "url": "https://example.com",
+        "relevance": "headline",
+        "language": "en",
+        "label": "positive",
+        "p_neg": 0.1,
+        "p_neu": 0.2,
+        "p_pos": 0.7,
+        "score": 0.6,
+        "model": "finbert",
+    }
+    _seed_news(
+        db,
+        [
+            {**base, "news_id": "before", "published_at": "2026-12-20T16:59:59Z"},
+            {**base, "news_id": "start", "published_at": "2026-12-20T17:00:00Z"},
+            {**base, "news_id": "mid_offset", "published_at": "2026-12-21T12:00:00+00:00"},
+            {**base, "news_id": "end_excl", "published_at": "2026-12-21T17:00:00Z"},
+            {**base, "news_id": "other_model", "published_at": "2026-12-21T01:00:00Z", "model": "lexicon"},
+        ],
+    )
+
+    df = storage.load(
+        db,
+        model="finbert",
+        since="2026-12-20T17:00:00Z",
+        until="2026-12-21T17:00:00Z",
+    )
+    assert list(df["news_id"]) == ["start", "mid_offset"]
+
+
+def test_price_link_load_prices_excludes_replay_and_legacy_sqlite(tmp_path, monkeypatch):
+    db = tmp_path / "pipeline.db"
+    _seed_prices(
+        db,
+        [
+            ("AAPL", "2026-12-21T15:00:00Z", 100.0, 10, 99.0, 101.0, 99.0, 2, "live", "r1", 1),
+            ("MSFT", "2026-12-21T15:00:00Z", 200.0, 10, 199.0, 201.0, 199.0, 2, " Live ", "r1", 1),
+            ("AAPL", "2026-12-21T15:01:00Z", 999.0, 10, 998.0, 1000.0, 998.0, 2, "replay", "r-rep", 1),
+            ("AAPL", "2026-12-21T15:02:00Z", 888.0, 10, 887.0, 889.0, 887.0, 2, "legacy", "leg", 1),
+            ("AAPL", "2026-12-21T15:03:00Z", 777.0, 10, 776.0, 778.0, 776.0, 2, None, "null", 1),
+        ],
+    )
+    monkeypatch.setattr(ncfg, "PRICES_DB", db)
+
+    df = pl.load_prices()
+    assert len(df) == 2
+    assert set(df["price"]) == {100.0, 200.0}
+
+    # Lọc thêm khoảng thời gian UTC
+    df_range = pl.load_prices(since="2026-12-21T15:00:00Z", until="2026-12-21T15:01:00Z")
+    assert len(df_range) == 2
+
+
+def test_price_link_load_prices_csv_rejects_replay_and_missing_source(tmp_path):
+    csv_mixed = tmp_path / "mixed.csv"
+    csv_mixed.write_text(
+        "symbol,timestamp,price,volume,data_source\n"
+        "AAPL,2026-12-21T15:00:00Z,101.0,5,live\n"
+        "AAPL,2026-12-21T15:01:00Z,500.0,5,replay\n"
+        "AAPL,2026-12-21T15:02:00Z,400.0,5,legacy\n",
+        encoding="utf-8",
+    )
+    df = pl.load_prices(csv_mixed)
+    assert len(df) == 1 and df.iloc[0]["price"] == 101.0
+
+    csv_no_source = tmp_path / "no_source.csv"
+    csv_no_source.write_text(
+        "symbol,timestamp,price,volume\n"
+        "AAPL,2026-12-21T15:00:00Z,101.0,5\n",
+        encoding="utf-8",
+    )
+    assert pl.load_prices(csv_no_source).empty
+
+
+def test_price_link_sqlite_missing_data_source_returns_empty(tmp_path, monkeypatch):
+    db = tmp_path / "legacy.db"
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE agg_prices (symbol TEXT, timestamp TEXT, price REAL, volume INTEGER)")
+        con.execute("INSERT INTO agg_prices VALUES ('AAPL', '2026-12-21T15:00:00Z', 100.0, 1)")
+    monkeypatch.setattr(ncfg, "PRICES_DB", db)
+
+    assert pl.load_prices().empty
+
+
+def test_event_study_ignores_replay_rows_when_data_source_present():
+    # Tin lúc 15:00:20Z -> base=15:00:00Z, k=1 target=ceil(15:01:20Z)=15:02:00Z, k=3 target=ceil(15:03:20Z)=15:04:00Z
+    prices = pd.DataFrame(
+        [
+            {"symbol": "AAPL", "timestamp": "2026-12-21T15:00:00Z", "price": 100.0, "volume": 1, "data_source": "live"},
+            {"symbol": "MSFT", "timestamp": "2026-12-21T15:00:00Z", "price": 100.0, "volume": 1, "data_source": "live"},
+            {"symbol": "AAPL", "timestamp": "2026-12-21T15:02:00Z", "price": 101.0, "volume": 1, "data_source": "live"},
+            {"symbol": "MSFT", "timestamp": "2026-12-21T15:02:00Z", "price": 100.0, "volume": 1, "data_source": "live"},
+            # Dòng Replay lệch mạnh ở mốc 15:04 phải bị bỏ qua hoàn toàn.
+            {"symbol": "AAPL", "timestamp": "2026-12-21T15:04:00Z", "price": 999.0, "volume": 1, "data_source": "replay"},
+            {"symbol": "MSFT", "timestamp": "2026-12-21T15:04:00Z", "price": 100.0, "volume": 1, "data_source": "live"},
+        ]
+    )
+    news = pd.DataFrame(
+        [
+            {
+                "news_id": "n1",
+                "symbol": "AAPL",
+                "published_at": "2026-12-21T15:00:20Z",
+                "label": "positive",
+                "score": 0.8,
+            }
+        ]
+    )
+
+    ev = pl.event_study(news, prices, horizons=(1, 3), baseline="floor")
+    assert list(ev["k"]) == [1]
+    assert ev.iloc[0]["excess"] == pytest.approx(1.0)
+
+
+def test_ui_historical_mode_filters_prices_news_and_recalculates_event_study(tmp_path, monkeypatch):
+    stock_db = tmp_path / "pipeline.db"
+    news_db = tmp_path / "news.db"
+
+    _seed_prices(
+        stock_db,
+        [
+            # Ngày 21/12/2026 VN (tin 15:00:10Z -> base=15:00:00Z, k=1 target=15:02:00Z)
+            ("AAPL", "2026-12-21T15:00:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r1", 1),
+            ("MSFT", "2026-12-21T15:00:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r1", 1),
+            ("AAPL", "2026-12-21T15:02:00Z", 102.0, 10, 102.0, 102.0, 102.0, 1, "live", "r1", 1),
+            ("MSFT", "2026-12-21T15:02:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r1", 1),
+            # Replay cùng ngày phải bị loại
+            ("AAPL", "2026-12-21T15:03:00Z", 500.0, 10, 500.0, 500.0, 500.0, 1, "replay", "rep", 1),
+            # Ngày 22/12/2026 VN (tin 15:00:10Z -> base=15:00:00Z, k=1 target=15:02:00Z)
+            ("AAPL", "2026-12-22T15:00:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r2", 1),
+            ("MSFT", "2026-12-22T15:00:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r2", 1),
+            ("AAPL", "2026-12-22T15:02:00Z", 97.0, 10, 97.0, 97.0, 97.0, 1, "live", "r2", 1),
+            ("MSFT", "2026-12-22T15:02:00Z", 100.0, 10, 100.0, 100.0, 100.0, 1, "live", "r2", 1),
+        ],
+    )
+    _seed_news(
+        news_db,
+        [
+            {
+                "news_id": "d21_rel", "symbol": "AAPL", "published_at": "2026-12-21T15:00:10Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "Apple rises", "summary": "",
+                "url": "", "relevance": "headline", "language": "en", "label": "positive",
+                "p_neg": 0.05, "p_neu": 0.15, "p_pos": 0.8, "score": 0.75, "model": "finbert",
+            },
+            {
+                "news_id": "d21_tag", "symbol": "AAPL", "published_at": "2026-12-21T15:00:15Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "Tech wrap", "summary": "",
+                "url": "", "relevance": "tag", "language": "en", "label": "neutral",
+                "p_neg": 0.1, "p_neu": 0.8, "p_pos": 0.1, "score": 0.0, "model": "finbert",
+            },
+            {
+                "news_id": "d21_demo", "symbol": "AAPL", "published_at": "2026-12-21T15:00:20Z",
+                "provider": "demo", "source": "demo", "headline": "Demo news", "summary": "",
+                "url": "", "relevance": "headline", "language": "en", "label": "negative",
+                "p_neg": 0.9, "p_neu": 0.05, "p_pos": 0.05, "score": -0.85, "model": "finbert",
+            },
+            {
+                "news_id": "d22_rel", "symbol": "AAPL", "published_at": "2026-12-22T15:00:10Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "Apple falls", "summary": "",
+                "url": "", "relevance": "headline", "language": "en", "label": "negative",
+                "p_neg": 0.85, "p_neu": 0.1, "p_pos": 0.05, "score": -0.8, "model": "finbert",
+            },
+        ],
+    )
+
+    monkeypatch.setattr(acfg, "SQLITE_PATH", stock_db)
+    monkeypatch.setattr(ncfg, "NEWS_DB", news_db)
+    monkeypatch.setattr(ui, "symbols", lambda: ["AAPL", "MSFT"])
+
+    # Ngày 21/12/2026 (VN)
+    monkeypatch.setattr(
+        ui.st,
+        "session_state",
+        {
+            "view_mode": "Historical",
+            "hist_start": date(2026, 12, 21),
+            "hist_end": date(2026, 12, 21),
+        },
+    )
+    prices_21 = ui.load_prices()
+    rel_21, tag_21 = ui.load_news()
+    assert len(prices_21) == 4
+    assert (prices_21["data_source"].str.lower() == "live").all()
+    assert list(rel_21["news_id"]) == ["d21_rel"]
+    assert list(tag_21["news_id"]) == ["d21_tag"]
+    ev_21 = pl.event_study(rel_21, prices_21, horizons=(1,), baseline="floor")
+    assert len(ev_21) == 1 and ev_21.iloc[0]["excess"] == pytest.approx(2.0)
+
+    # Ngày 22/12/2026 (VN)
+    monkeypatch.setattr(
+        ui.st,
+        "session_state",
+        {
+            "view_mode": "Historical",
+            "hist_start": date(2026, 12, 22),
+            "hist_end": date(2026, 12, 22),
+        },
+    )
+    prices_22 = ui.load_prices()
+    rel_22, tag_22 = ui.load_news()
+    assert len(prices_22) == 4
+    assert list(rel_22["news_id"]) == ["d22_rel"]
+    assert tag_22.empty
+    ev_22 = pl.event_study(rel_22, prices_22, horizons=(1,), baseline="floor")
+    assert len(ev_22) == 1 and ev_22.iloc[0]["excess"] == pytest.approx(-3.0)
+
+    # Kiểm tra ui.live không dùng st.fragment(run_every=...) khi ở Historical
+    called = []
+    monkeypatch.setattr(ui.st, "fragment", lambda **kw: (_ for _ in ()).throw(AssertionError("không được gọi fragment")))
+    ui.live(lambda: called.append(True))
+    assert called == [True]

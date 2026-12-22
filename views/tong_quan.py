@@ -5,7 +5,7 @@ import streamlit as st
 
 from modules import company, service_manager as sm, ui
 from modules.data_pipeline import config as acfg
-from modules.sentiment import config as ncfg, storage
+from modules.sentiment import config as ncfg
 
 current = ui.symbols()
 
@@ -116,7 +116,14 @@ def render():
         for p in (ncfg.COLLECTOR_STATUS, ncfg.FINBERT_STATUS)
     )
 
-    prices, news = ui.load_prices(), storage.load(model="finbert")
+    historical = ui.is_historical()
+    all_prices = ui.load_prices(use_mode=False) if historical else ui.load_prices()
+    all_news_rel, all_news_tag = (
+        ui.load_news(use_mode=False) if historical else ui.load_news()
+    )
+    prices = ui.load_prices() if historical else all_prices
+    news_rel, news_tag = ui.load_news() if historical else (all_news_rel, all_news_tag)
+
     states = {n: sm.state(n) for n in sm.SERVICES}
 
     badge = {
@@ -126,18 +133,28 @@ def render():
     }
 
     data = {
-        "flink": f"{len(prices):,} cửa sổ giá đã lưu",
+        "flink": f"{len(all_prices):,} cửa sổ giá Live đã lưu",
         "consumer": (
             f"Ghi gần nhất: {ui.vn_text(cons.get('last_written_ms'))}"
         ),
-        "finbert": f"{len(news):,} kết quả đã lưu",
+        "finbert": f"{len(all_news_rel) + len(all_news_tag):,} kết quả đã lưu",
         "news": f"{coll.get('sent', 0):,} tin trong lần chạy gần nhất",
         "producer": (
             f"{prod.get('sent', 0):,} giao dịch trong lần chạy gần nhất"
         ),
     }
 
-    st.subheader("Trạng thái dịch vụ và dữ liệu thực nhận")
+    st.subheader(
+        "Trạng thái dịch vụ hiện tại (Live)"
+        if historical
+        else "Trạng thái dịch vụ và dữ liệu thực nhận"
+    )
+
+    if historical:
+        st.caption(
+            "Bảng dưới đây luôn phản ánh trạng thái các dịch vụ Live đang chạy "
+            "hoặc đã dừng tại thời điểm hiện tại, tách biệt với khoảng ngày Historical bên dưới."
+        )
 
     rows = [
         {
@@ -160,17 +177,27 @@ def render():
 
     st.dataframe(rows, hide_index=True, width="stretch")
 
+    if historical:
+        st.subheader(f"Số liệu Historical ({ui.range_label()}, giờ VN)")
+        st.caption(
+            "Chỉ tính giá Live (không gồm Replay) và tin FinBERT không phải demo "
+            "của các mã đang cấu hình. Tin tức được lọc theo `published_at`."
+        )
+
     a, b, c, d = st.columns(4)
 
-    a.metric("Cửa sổ giá 1 phút", f"{len(prices):,}")
+    a.metric(
+        "Cửa sổ giá 1 phút" + (" (trong kỳ)" if historical else ""),
+        f"{len(prices):,}",
+    )
 
     b.metric(
-        "Tin đã phân tích",
-        f"{news['news_id'].nunique() if len(news) else 0:,}",
+        "Tin liên quan đã phân tích" + (" (trong kỳ)" if historical else ""),
+        f"{news_rel['news_id'].nunique() if len(news_rel) else 0:,}",
     )
 
     c.metric(
-        "Giá mới nhất (giờ VN)",
+        "Giá mới nhất trong kỳ (giờ VN)" if historical else "Giá mới nhất (giờ VN)",
         (
             ui.vn_text(prices["timestamp"].max().timestamp() * 1000)
             if len(prices)
@@ -179,13 +206,37 @@ def render():
     )
 
     d.metric(
-        "Tin mới nhất (giờ VN)",
+        "Tin mới nhất trong kỳ (giờ VN)" if historical else "Tin mới nhất (giờ VN)",
         (
-            ui.vn_text(news["published_at"].max().timestamp() * 1000)
-            if len(news)
+            ui.vn_text(news_rel["published_at"].max().timestamp() * 1000)
+            if len(news_rel)
             else "Chưa có"
         ),
     )
+
+    if len(news_tag):
+        st.caption(
+            f"Ngoài ra có {news_tag['news_id'].nunique():,} tin chỉ được gắn mã "
+            "(tag) không tính vào thống kê cảm xúc chính."
+        )
+
+    if historical and (len(prices) or len(news_rel)):
+        spans = []
+        if len(prices):
+            spans.append(
+                f"Giá: {ui.vn_text(prices['timestamp'].min().timestamp() * 1000)} → "
+                f"{ui.vn_text(prices['timestamp'].max().timestamp() * 1000)}"
+            )
+        if len(news_rel):
+            spans.append(
+                f"Tin: {ui.vn_text(news_rel['published_at'].min().timestamp() * 1000)} → "
+                f"{ui.vn_text(news_rel['published_at'].max().timestamp() * 1000)}"
+            )
+        st.caption("Phạm vi dữ liệu thực tế trong kỳ (giờ VN): " + " | ".join(spans))
+    elif historical:
+        st.info(
+            f"Không có dữ liệu giá Live hoặc tin FinBERT trong khoảng {ui.range_label()} (giờ VN)."
+        )
 
     if states["producer"] == "running" and not prod.get("sent"):
         st.info(

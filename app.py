@@ -48,20 +48,55 @@ page = st.navigation(
     ]
 )
 
-# Điều khiển làm mới chung.
+# Điều khiển chế độ xem và làm mới dùng chung cho 4 trang.
 with st.sidebar:
-    st.toggle(
-        "Tự động làm mới",
-        value=True,
-        key="auto",
+    mode = st.radio(
+        "Chế độ xem",
+        ["Live", "Historical"],
+        horizontal=True,
+        key="view_mode",
     )
 
-    st.select_slider(
-        "Chu kỳ làm mới (giây)",
-        [5, 10, 15, 30, 60],
-        value=10,
-        key="every",
-    )
+    if mode == "Live":
+        st.toggle(
+            "Tự động làm mới",
+            value=True,
+            key="auto",
+        )
+
+        st.select_slider(
+            "Chu kỳ làm mới (giây)",
+            [5, 10, 15, 30, 60],
+            value=10,
+            key="every",
+        )
+    else:
+        min_d, max_d = ui.available_date_bounds()
+        st.session_state.setdefault("hist_start", max_d)
+        st.session_state.setdefault("hist_end", max_d)
+
+        start_date = st.date_input(
+            "Từ ngày (giờ VN)",
+            key="hist_start",
+        )
+        end_date = st.date_input(
+            "Đến ngày (giờ VN)",
+            key="hist_end",
+        )
+
+        if start_date > end_date:
+            st.error("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
+        else:
+            st.caption(
+                f"Đang xem dữ liệu đã lưu: **{ui.range_label()}** (giờ VN). "
+                "Chế độ Historical không tự làm mới."
+            )
+            st.caption(
+                "Lưu ý: bảng `news_scored` hiện chưa có `collected_at` tin cậy, "
+                "nên tin tức được lọc theo `published_at` (ngày xuất bản), "
+                "chưa tái dựng chính xác trạng thái tin hệ thống đã biết tại một "
+                "thời điểm trong quá khứ."
+            )
 
     with st.expander("Thông tin nâng cao"):
         st.caption(
@@ -73,10 +108,18 @@ with st.sidebar:
             "không phải nguồn giá giao dịch trực tiếp của Dashboard."
         )
         st.caption(
-            "Dữ liệu cũ không được trộn vào kết quả phân tích Live."
+            "Dữ liệu Replay và dữ liệu cũ không được trộn vào kết quả phân tích "
+            "(cả ở chế độ Live lẫn Historical)."
         )
 
 st.title(page.title)
+
+if ui.is_historical() and ui.selected_date_range() is None:
+    st.error(
+        "Khoảng ngày Historical không hợp lệ. "
+        "Vui lòng chọn ngày bắt đầu nhỏ hơn hoặc bằng ngày kết thúc ở thanh bên."
+    )
+    st.stop()
 
 # Chỉ cho phép vào các trang phân tích khi đã có mã cổ phiếu.
 if page.title != "Tổng quan hệ thống" and not ui.symbols():

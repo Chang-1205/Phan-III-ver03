@@ -41,12 +41,84 @@ log = logging.getLogger("price_link")
 # Đọc và chuẩn hóa dữ liệu giá
 # ---------------------------------------------------------------------------
 
-def load_prices(path: Path | None = None) -> pd.DataFrame:
+def _filter_live_prices(
+    df: pd.DataFrame,
+    *,
+    data_source: str | None = "live",
+    require_source: bool = False,
+    source: Path | str = "",
+) -> pd.DataFrame:
+    """Giữ đúng nguồn dữ liệu (mặc định chỉ `live`) để Replay/legacy không lọt vào phân tích."""
+    if not data_source:
+        return df
+
+    target = data_source.strip().lower()
+
+    if "data_source" not in df.columns:
+        if require_source:
+            log.warning(
+                "Dữ liệu giá %s thiếu cột data_source; không thể xác minh nguồn '%s' nên bỏ qua.",
+                source,
+                target,
+            )
+            return df.iloc[0:0].copy()
+        return df
+
+    mask = (
+        df["data_source"]
+        .astype(str)
+        .str.strip()
+        .str.lower()
+        .eq(target)
+    )
+    return df[mask].copy()
+
+
+def _filter_time_range(
+    df: pd.DataFrame,
+    since: str | pd.Timestamp | None = None,
+    until: str | pd.Timestamp | None = None,
+) -> pd.DataFrame:
+    """Lọc khoảng thời gian nửa mở [since, until) theo UTC."""
+    if df.empty:
+        return df
+    out = df
+    if since is not None:
+        since_ts = pd.to_datetime(since, utc=True, errors="coerce")
+        if pd.notna(since_ts):
+            out = out[out["timestamp"] >= since_ts]
+    if until is not None:
+        until_ts = pd.to_datetime(until, utc=True, errors="coerce")
+        if pd.notna(until_ts):
+            out = out[out["timestamp"] < until_ts]
+    return out.reset_index(drop=True)
+
+
+def load_prices(
+    path: Path | None = None,
+    data_source: str | None = "live",
+    since: str | pd.Timestamp | None = None,
+    until: str | pd.Timestamp | None = None,
+) -> pd.DataFrame:
     """Đọc giá từ SQLite; nếu không có bảng thì dùng CSV chuẩn hóa.
 
     SQLite agg_prices là nguồn dữ liệu chính của III.A.
     CSV chỉ là phương án dự phòng khi tích hợp hoặc chuyển dữ liệu giữa máy.
+    Mặc định chỉ lấy `data_source='live'` để bảo đảm dữ liệu Replay/legacy
+    không lọt vào phân tích.
     """
+    empty_cols = ["symbol", "timestamp", "price", "volume"]
+    since_iso = (
+        pd.to_datetime(since, utc=True).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if since is not None
+        else None
+    )
+    until_iso = (
+        pd.to_datetime(until, utc=True).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if until is not None
+        else None
+    )
+
     if path is None and cfg.PRICES_DB.exists():
         with sqlite3.connect(cfg.PRICES_DB, timeout=5) as con:
             table = con.execute(
@@ -55,26 +127,61 @@ def load_prices(path: Path | None = None) -> pd.DataFrame:
             ).fetchone()
 
             if table:
-                try:
-                    df = pd.read_sql_query(
-                        "SELECT symbol, timestamp, price, volume, "
-                        "data_source, run_id, trade_count "
-                        "FROM agg_prices",
-                        con,
+                cols = {
+                    row[1]
+                    for row in con.execute("PRAGMA table_info(agg_prices)")
+                }
+                if data_source and "data_source" not in cols:
+                    log.warning(
+                        "Bảng agg_prices trong %s chưa có cột data_source; "
+                        "không thể xác minh nguồn '%s' nên trả về rỗng.",
+                        cfg.PRICES_DB,
+                        data_source,
                     )
+                    return pd.DataFrame(columns=empty_cols)
+
+                clauses, args = [], []
+                if data_source:
+                    clauses.append("LOWER(TRIM(data_source)) = ?")
+                    args.append(data_source.strip().lower())
+                if since_iso:
+                    clauses.append("timestamp >= ?")
+                    args.append(since_iso)
+                if until_iso:
+                    clauses.append("timestamp < ?")
+                    args.append(until_iso)
+
+                select_cols = [
+                    "symbol",
+                    "timestamp",
+                    "price",
+                    "volume",
+                    "data_source",
+                    "run_id",
+                    "trade_count",
+                ]
+                where = " WHERE " + " AND ".join(clauses) if clauses else ""
+                query = f"SELECT {', '.join(select_cols)} FROM agg_prices{where}"
+                try:
+                    df = pd.read_sql_query(query, con, params=tuple(args))
                 except pd.errors.DatabaseError as exc:
                     raise ValueError(
                         f"Không đọc được bảng SQLite giá: {exc}"
                     ) from exc
 
-                return _normalize_prices(df, cfg.PRICES_DB)
+                df = _normalize_prices(df, cfg.PRICES_DB)
+                df = _filter_live_prices(
+                    df,
+                    data_source=data_source,
+                    require_source=bool(data_source),
+                    source=cfg.PRICES_DB,
+                )
+                return _filter_time_range(df, since, until)
 
     p = path or cfg.PRICES_CSV
 
     if not Path(p).exists():
-        return pd.DataFrame(
-            columns=["symbol", "timestamp", "price", "volume"]
-        )
+        return pd.DataFrame(columns=empty_cols)
 
     try:
         df = pd.read_csv(p)
@@ -92,7 +199,14 @@ def load_prices(path: Path | None = None) -> pd.DataFrame:
             f"{', '.join(sorted(missing))}"
         )
 
-    return _normalize_prices(df, Path(p))
+    df = _normalize_prices(df, Path(p))
+    df = _filter_live_prices(
+        df,
+        data_source=data_source,
+        require_source=bool(data_source),
+        source=Path(p),
+    )
+    return _filter_time_range(df, since, until)
 
 
 def _normalize_prices(
@@ -462,6 +576,10 @@ def event_study(
 
     if W <= 0:
         raise ValueError("WINDOW_SECONDS phải lớn hơn 0.")
+
+    prices = _filter_live_prices(prices, require_source=False)
+    if prices.empty:
+        return pd.DataFrame(columns=columns)
 
     wide = pivot_close(prices)
 
@@ -842,6 +960,10 @@ def state_panel(
     if horizon <= 0:
         raise ValueError("horizon phải lớn hơn 0.")
 
+    prices = _filter_live_prices(prices, require_source=False)
+    if prices.empty:
+        return pd.DataFrame(columns=columns)
+
     wide = pivot_close(prices)
 
     if wide.empty:
@@ -941,6 +1063,7 @@ def symbol_summary(
     """Tổng hợp số tin, cảm xúc và biến động giá theo từng mã đang theo dõi."""
     rows = []
 
+    prices = _filter_live_prices(prices, require_source=False)
     wide = (
         pivot_close(prices)
         if not prices.empty
