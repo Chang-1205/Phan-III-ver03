@@ -29,8 +29,8 @@ st.caption(
 if historical:
     st.info(
         f"Chế độ Historical: đang lọc tin FinBERT theo `published_at` trong khoảng "
-        f"{ui.range_label()} (giờ VN). Bảng `news_scored` chưa có `collected_at` tin cậy "
-        "nên chưa thể tái dựng chính xác những tin hệ thống đã biết tại một thời điểm trong quá khứ."
+        f"{ui.range_label()} (giờ VN). Cột `collected_at` chỉ có ở các tin thu thập "
+        "sau khi cập nhật (tin cũ giữ NULL, chưa thể tái dựng point-in-time đầy đủ)."
     )
     hours = 0
     labels = st.multiselect(
@@ -202,9 +202,12 @@ def render():
     )
 
     if historical:
+        unique_cnt = int(news["news_id"].nunique()) if len(news) and "news_id" in news else 0
+        collected_cnt = int(news["collected_at"].notna().sum()) if len(news) and "collected_at" in news else 0
         st.caption(
-            f"Không tính vào thống kê cảm xúc: {len(unrelated)} bản ghi "
-            "chỉ được gắn mã (tag) trong khoảng ngày đã chọn."
+            f"Thống kê theo bản ghi (tin × mã): {len(news):,} bản ghi từ {unique_cnt:,} bài tin duy nhất. "
+            f"Số bản ghi đã có `collected_at`: {collected_cnt:,}/{len(news):,}. "
+            f"Không tính {len(unrelated):,} bản ghi chỉ gắn mã (tag)."
         )
         st.caption(
             "Số đếm ngôn ngữ bị bỏ qua / tin lỗi của FinBERT Worker chỉ thuộc "
@@ -252,7 +255,28 @@ def render():
         stats,
         hide_index=True,
         width="stretch",
+        column_config={"Điểm trung bình": st.column_config.NumberColumn(format="%+.3f")},
     )
+
+    if len(news):
+        dist = go.Figure()
+        for key, name in ui.LABELS.items():
+            dist.add_trace(
+                go.Bar(
+                    name=name,
+                    x=stats["Mã"],
+                    y=stats[name],
+                    marker_color=ui.COLORS[key],
+                )
+            )
+        dist.update_layout(
+            barmode="stack",
+            height=260,
+            margin=dict(t=10, b=10),
+            yaxis_title="Số bản ghi",
+            legend_orientation="h",
+        )
+        st.plotly_chart(dist, width="stretch", key="sentiment_dist")
 
     # ---------------------------------------------------------
     # 3. Biểu đồ giá và cảm xúc
@@ -352,12 +376,29 @@ def render():
             f"{title} ({len(data)})",
             expanded=title.startswith("Tin có"),
         ):
+            if len(data) > 100:
+                st.caption(f"Bảng hiển thị 100 tin mới nhất / tổng số {len(data):,} bản ghi.")
             st.dataframe(
                 t[visible_columns].rename(columns=columns),
                 hide_index=True,
                 width="stretch",
                 column_config=column_config,
             )
+
+    filtered_export = news[news["label"].isin(labels)].sort_values("published_at", ascending=False).copy()
+    if not filtered_export.empty:
+        filtered_export["published_at"] = ui.vn_time(filtered_export["published_at"])
+        if "collected_at" in filtered_export.columns:
+            col_dt = pd.to_datetime(filtered_export["collected_at"], utc=True, errors="coerce")
+            filtered_export["collected_at"] = ui.vn_time(col_dt)
+        slug = ui.range_slug()
+        file_name = f"cam_xuc_tin_tuc_{slug}.csv" if slug else "cam_xuc_tin_tuc.csv"
+        st.download_button(
+            "Tải tin tức đã lọc (CSV)",
+            filtered_export.to_csv(index=False).encode("utf-8-sig"),
+            file_name,
+            "text/csv",
+        )
 
 
 ui.live(render)

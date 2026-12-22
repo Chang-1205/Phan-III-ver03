@@ -113,12 +113,14 @@ def fetch_alpaca(symbols: Iterable[str], start: datetime, end: datetime, limit: 
         if r.status_code >= 400:
             raise SourceUnavailable(f"Alpaca News lỗi HTTP {r.status_code}: {r.text[:120]}", status=r.status_code)
         data = r.json()
+        fetched_at = cfg.iso_z(datetime.now(timezone.utc))
         for n in data.get("news", []):
             out.append({
                 "id": f"alpaca:{n['id']}",
                 "provider": "alpaca",
                 "source": n.get("source") or "benzinga",
                 "published_at": cfg.iso_z(_parse_iso(n["created_at"])),
+                "collected_at": fetched_at,
                 "headline": n.get("headline", ""),
                 "summary": n.get("summary", ""),
                 "url": n.get("url", ""),
@@ -153,6 +155,7 @@ def fetch_yahoo(symbols: Iterable[str], timeout: float = 15.0) -> list[dict]:
             log.warning("Yahoo RSS lỗi với %s: %s", sym, exc)
             failures += 1
             continue
+        fetched_at = cfg.iso_z(datetime.now(timezone.utc))
         for item in root.iter("item"):
             link = (item.findtext("link") or "").strip()
             pub = item.findtext("pubDate")
@@ -168,6 +171,7 @@ def fetch_yahoo(symbols: Iterable[str], timeout: float = 15.0) -> list[dict]:
                 "provider": "yahoo",
                 "source": "Yahoo Finance",
                 "published_at": cfg.iso_z(dt),
+                "collected_at": fetched_at,
                 "headline": (item.findtext("title") or "").strip(),
                 "summary": (item.findtext("description") or "").strip(),
                 "url": link,

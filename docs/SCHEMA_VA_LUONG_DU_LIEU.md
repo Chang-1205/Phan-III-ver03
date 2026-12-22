@@ -33,11 +33,12 @@ Bảo đảm giao hàng:
 
 Giao dịch trong `stock.raw`/`raw_trades.csv` có thêm `trade_id` (mã giao dịch của sàn) và `seq` (thứ tự trong lần chạy Producer); thứ tự xác định giá mở/đóng cửa là `(event_ms, trade_id, seq, ingest_ms)`.
 
-**`data/news/news_sentiment.db` · bảng `news_scored`** (khóa chính `(news_id, symbol, model)`; chỉ mục theo `published_at`, `(symbol, published_at)`, `(model, published_at)`)
+**`data/news/news_sentiment.db` · bảng `news_scored`** (khóa chính `(news_id, symbol, model)`; chỉ mục theo `published_at`, `collected_at`, `(symbol, published_at)`, `(model, published_at)`)
 
 | Cột | Ý nghĩa |
 |---|---|
 | news_id, symbol, published_at | id bài (`alpaca:…`/`yahoo:…`), mã, thời điểm nguồn đăng (UTC) |
+| collected_at | thời điểm Collector thực sự lấy tin từ nguồn (UTC, `NULL` cho bản ghi cũ trước cập nhật) |
 | provider, source, headline, summary, url | nguồn và nội dung |
 | relevance | `headline` (tiêu đề nhắc công ty) > `summary` > `tag` (chỉ được gắn mã) |
 | language | `en`, `vi` hoặc `other` (FinBERT chỉ nhận `en`) |

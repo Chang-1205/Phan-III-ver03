@@ -14,7 +14,7 @@
 - **Alpaca News (Benzinga)**: cần khóa API; phạm vi phủ và độ trễ phụ thuộc gói dịch vụ; tin được gắn mã bởi nhà cung cấp, nên có tin chỉ nhắc mã trong danh sách liên quan (nhãn `tag`), không nói riêng về công ty.
 - **Yahoo Finance RSS**: kênh không chính thức, không có cam kết dịch vụ; mỗi mã chỉ trả khoảng vài chục tin gần nhất, nên không lấy được lịch sử dài; nội dung chủ yếu là tiêu đề, thiếu tóm tắt; định dạng/chặn truy cập có thể đổi mà không báo trước (HTTP 429/403). Tin Yahoo vì vậy chỉ dùng làm nguồn dự phòng, và báo cáo phải nêu nguồn nào cung cấp bao nhiêu tin (`source_quality_report`).
 - Thời điểm tin là `published_at` do nguồn công bố, không phải lúc thị trường thực sự biết tin; tin có thể đã được phản ánh vào giá trước thời điểm này.
-- Bảng `news_scored` hiện có `published_at` và `scored_at`, chưa có `collected_at` tin cậy. Vì vậy chế độ Historical chỉ phân tích lại các tin đã lưu theo ngày xuất bản (`published_at`), chưa thể tái dựng chính xác những tin mà hệ thống đã biết tại một thời điểm trong quá khứ (point-in-time).
+- Bảng `news_scored` đã được bổ sung cột `collected_at` (UTC, có thể `NULL`) để ghi nhận thời điểm thu thập đối với các tin mới kể từ sau bản cập nhật; các bản ghi cũ không có `collected_at` vẫn giữ `NULL` (không suy diễn ngược từ `published_at`/`scored_at`). Vì vậy chế độ Historical mặc định lọc theo `published_at` (ngày xuất bản) và chưa thể tái dựng đầy đủ point-in-time cho dữ liệu cũ.
 - Độ bao phủ khác nhau giữa các mã: mã nổi tiếng có nhiều tin hơn, nên số mẫu từng mã không đồng đều.
 
 ## 3. Mô hình cảm xúc

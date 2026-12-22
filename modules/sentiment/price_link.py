@@ -145,20 +145,25 @@ def load_prices(
                     clauses.append("LOWER(TRIM(data_source)) = ?")
                     args.append(data_source.strip().lower())
                 if since_iso:
+                    lo_sql = (pd.to_datetime(since, utc=True) - pd.Timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                     clauses.append("timestamp >= ?")
-                    args.append(since_iso)
+                    args.append(lo_sql)
                 if until_iso:
+                    hi_sql = (pd.to_datetime(until, utc=True) + pd.Timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                     clauses.append("timestamp < ?")
-                    args.append(until_iso)
+                    args.append(hi_sql)
 
                 select_cols = [
-                    "symbol",
-                    "timestamp",
-                    "price",
-                    "volume",
-                    "data_source",
-                    "run_id",
-                    "trade_count",
+                    c for c in (
+                        "symbol",
+                        "timestamp",
+                        "price",
+                        "volume",
+                        "data_source",
+                        "run_id",
+                        "trade_count",
+                    )
+                    if c in cols
                 ]
                 where = " WHERE " + " AND ".join(clauses) if clauses else ""
                 query = f"SELECT {', '.join(select_cols)} FROM agg_prices{where}"
@@ -227,6 +232,7 @@ def _normalize_prices(
 
     df["timestamp"] = pd.to_datetime(
         df["timestamp"],
+        format="ISO8601",
         utc=True,
         errors="coerce",
     )
@@ -616,12 +622,7 @@ def event_study(
         else:
             # P0 là cửa sổ đầy đủ đầu tiên kết thúc sau thời điểm tin.
             # Nếu tin đúng biên cửa sổ, vẫn phải chờ cửa sổ kế tiếp hoàn tất.
-            base = (
-                _ceil_window(published_at, W)
-                + window_delta
-                if published_at == _ceil_window(published_at, W)
-                else _ceil_window(published_at, W) + window_delta
-            )
+            base = _ceil_window(published_at, W) + window_delta
 
         if base not in wide.index:
             continue
@@ -670,9 +671,12 @@ def event_study(
                     [np.inf, -np.inf],
                     np.nan,
                 ).mean(skipna=True)
-            else:
-                # Chỉ có một mã: không tồn tại nhóm so sánh.
+            elif len(cfg.SYMBOLS) == 1:
+                # Chỉ cấu hình theo dõi một mã: không tồn tại nhóm so sánh, dùng lợi suất thô.
                 peer_ret = 0.0
+            else:
+                # Cấu hình nhiều mã nhưng thiếu dữ liệu mã so sánh: bỏ qua để không nhầm lợi suất thô với excess.
+                continue
 
             if pd.isna(peer_ret):
                 continue

@@ -270,3 +270,130 @@ def test_ui_historical_mode_filters_prices_news_and_recalculates_event_study(tmp
     monkeypatch.setattr(ui.st, "fragment", lambda **kw: (_ for _ in ()).throw(AssertionError("không được gọi fragment")))
     ui.live(lambda: called.append(True))
     assert called == [True]
+
+
+def test_exact_utc_boundary_with_offset_iso_strings(tmp_path, monkeypatch):
+    # SQLite so sánh chuỗi ASCII: '+00:00' < 'Z' và ' ' < 'T', nên biên phải không bị rơi.
+    news_db = tmp_path / "news.db"
+    stock_db = tmp_path / "pipeline.db"
+    base = {
+        "symbol": "AAPL", "provider": "alpaca", "source": "benzinga", "headline": "Offset test",
+        "summary": "", "url": "", "relevance": "headline", "language": "en", "label": "positive",
+        "p_neg": 0.1, "p_neu": 0.1, "p_pos": 0.8, "score": 0.7, "model": "finbert",
+    }
+    _seed_news(
+        news_db,
+        [
+            {**base, "news_id": "exact_plus00", "published_at": "2026-12-20T17:00:00+00:00"},
+            {**base, "news_id": "vn_midnight", "published_at": "2026-12-21T00:00:00+07:00"},
+            {**base, "news_id": "end_excl_plus00", "published_at": "2026-12-21T17:00:00+00:00"},
+        ],
+    )
+    df_news = storage.load(
+        news_db, model="finbert",
+        since="2026-12-20T17:00:00Z", until="2026-12-21T17:00:00Z",
+    )
+    assert list(df_news["news_id"]) == ["exact_plus00", "vn_midnight"]
+
+    _seed_prices(
+        stock_db,
+        [
+            ("AAPL", "2026-12-20T17:00:00+00:00", 101.0, 5, 101.0, 101.0, 101.0, 1, "live", "r1", 1),
+            ("AAPL", "2026-12-21 00:05:00+07:00", 102.0, 5, 102.0, 102.0, 102.0, 1, "live", "r1", 1),
+            ("AAPL", "2026-12-21T17:00:00+00:00", 103.0, 5, 103.0, 103.0, 103.0, 1, "live", "r1", 1),
+        ],
+    )
+    monkeypatch.setattr(acfg, "SQLITE_PATH", stock_db)
+    monkeypatch.setattr(ui, "symbols", lambda: ["AAPL"])
+    prices = ui.load_prices("2026-12-20T17:00:00Z", "2026-12-21T17:00:00Z", use_mode=False)
+    assert list(prices["price"]) == [101.0, 102.0]
+
+
+def test_collected_at_migration_preserves_null_and_filters_reliably(tmp_path):
+    db = tmp_path / "legacy_news.db"
+    # Tạo schema cũ chưa có collected_at và language.
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "CREATE TABLE news_scored ("
+            "news_id TEXT NOT NULL, symbol TEXT NOT NULL, published_at TEXT NOT NULL, "
+            "provider TEXT, source TEXT, headline TEXT, summary TEXT, url TEXT, relevance TEXT, "
+            "label TEXT, p_neg REAL, p_neu REAL, p_pos REAL, score REAL, model TEXT NOT NULL, scored_at TEXT, "
+            "PRIMARY KEY (news_id, symbol, model))"
+        )
+        con.execute(
+            "INSERT INTO news_scored VALUES "
+            "('old1','AAPL','2026-12-20T10:00:00Z','alpaca','benzinga','Old news','','','headline',"
+            "'neutral',0.1,0.8,0.1,0.0,'finbert','2026-12-20T10:05:00Z')"
+        )
+        con.commit()
+
+    # Upsert tin mới có collected_at; migration phải giữ NULL cho old1.
+    storage.upsert(
+        [
+            {
+                "news_id": "new1", "symbol": "AAPL",
+                "published_at": "2026-12-20T12:00:00Z",
+                "collected_at": "2026-12-21T08:00:00Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "New news",
+                "summary": "", "url": "", "relevance": "headline", "language": "en",
+                "label": "positive", "p_neg": 0.05, "p_neu": 0.15, "p_pos": 0.8,
+                "score": 0.75, "model": "finbert",
+            }
+        ],
+        path=db,
+    )
+    all_rows = storage.load(db)
+    old_row = all_rows[all_rows["news_id"] == "old1"].iloc[0]
+    new_row = all_rows[all_rows["news_id"] == "new1"].iloc[0]
+    assert pd.isna(old_row["collected_at"])
+    assert ui.iso_utc(new_row["collected_at"]) == "2026-12-21T08:00:00Z"
+
+    by_collected = storage.load(
+        db, since="2026-12-21T00:00:00Z", until="2026-12-22T00:00:00Z", time_col="collected_at"
+    )
+    assert list(by_collected["news_id"]) == ["new1"]
+
+    with pytest.raises(ValueError, match="time_col"):
+        storage.load(db, time_col="scored_at")
+
+
+def test_price_link_load_prices_handles_minimal_sqlite_schema_with_data_source(tmp_path, monkeypatch):
+    db = tmp_path / "minimal.db"
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "CREATE TABLE agg_prices (symbol TEXT, timestamp TEXT, price REAL, volume INTEGER, data_source TEXT)"
+        )
+        con.execute("INSERT INTO agg_prices VALUES ('AAPL','2026-12-21T15:00:00Z',150.0,10,'live')")
+        con.execute("INSERT INTO agg_prices VALUES ('AAPL','2026-12-21T15:01:00Z',999.0,10,'replay')")
+    monkeypatch.setattr(ncfg, "PRICES_DB", db)
+
+    df = pl.load_prices()
+    assert len(df) == 1 and df.iloc[0]["price"] == 150.0
+
+
+def test_event_study_single_symbol_config_uses_raw_return(monkeypatch):
+    monkeypatch.setattr(ncfg, "SYMBOLS", ["AAPL"])
+    prices = pd.DataFrame(
+        [
+            {"symbol": "AAPL", "timestamp": "2026-12-21T15:00:00Z", "price": 100.0, "volume": 1, "data_source": "live"},
+            {"symbol": "AAPL", "timestamp": "2026-12-21T15:02:00Z", "price": 103.0, "volume": 1, "data_source": "live"},
+        ]
+    )
+    news = pd.DataFrame(
+        [{"news_id": "n1", "symbol": "AAPL", "published_at": "2026-12-21T15:00:10Z", "label": "positive", "score": 0.9}]
+    )
+    ev = pl.event_study(news, prices, horizons=(1,), baseline="floor")
+    assert len(ev) == 1 and ev.iloc[0]["peer_ret"] == 0.0 and ev.iloc[0]["excess"] == pytest.approx(3.0)
+
+
+def test_ui_selected_date_range_handles_none_and_slug(monkeypatch):
+    monkeypatch.setattr(ui.st, "session_state", {"view_mode": "Historical", "hist_start": None, "hist_end": date(2026, 12, 21)})
+    assert ui.selected_date_range() is None
+    assert ui.range_slug() == ""
+
+    monkeypatch.setattr(
+        ui.st, "session_state",
+        {"view_mode": "Historical", "hist_start": date(2026, 12, 20), "hist_end": date(2026, 12, 21)},
+    )
+    assert ui.range_slug() == "20261220_20261221"
+

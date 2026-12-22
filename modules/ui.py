@@ -119,6 +119,17 @@ def range_label() -> str:
     return f"{start_date.strftime('%d/%m/%Y')} – {end_date.strftime('%d/%m/%Y')}"
 
 
+def range_slug() -> str:
+    """Chuỗi ngày an toàn cho tên file CSV tải về ở chế độ Historical."""
+    rng = selected_date_range()
+    if rng is None:
+        return ""
+    start_date, end_date = rng
+    if start_date == end_date:
+        return start_date.strftime("%Y%m%d")
+    return f"{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}"
+
+
 def available_date_bounds() -> tuple[date, date]:
     """Lấy ngày nhỏ nhất và lớn nhất (giờ VN) có trong SQLite Live / FinBERT."""
     dates: list[date] = []
@@ -218,11 +229,12 @@ def load_prices(
             clauses = ["LOWER(TRIM(data_source)) = 'live'"]
             args: list[str] = []
             if start_ts is not None:
+                # Nới biên ±1 ngày ở SQL để không sót chuỗi ISO có offset (+00:00, +07:00) hoặc dấu cách.
                 clauses.append("timestamp >= ?")
-                args.append(iso_utc(start_ts))
+                args.append(iso_utc(start_ts - pd.Timedelta(days=1)))
             if end_ts is not None:
                 clauses.append("timestamp < ?")
-                args.append(iso_utc(end_ts))
+                args.append(iso_utc(end_ts + pd.Timedelta(days=1)))
 
             query = f"SELECT * FROM agg_prices WHERE {' AND '.join(clauses)}"
             df = pd.read_sql_query(query, con, params=tuple(args))
@@ -248,6 +260,7 @@ def load_prices(
 
     df["timestamp"] = pd.to_datetime(
         df["timestamp"],
+        format="ISO8601",
         utc=True,
         errors="coerce",
     )
@@ -276,6 +289,7 @@ def load_news(
     end_utc: str | pd.Timestamp | None = None,
     *,
     use_mode: bool = True,
+    time_col: str = "published_at",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Trả về:
@@ -283,7 +297,7 @@ def load_news(
     - Tin chỉ được nguồn dữ liệu gắn mã cổ phiếu.
 
     Khi ở chế độ Historical (và `use_mode=True`), cả hai nhóm đều được lọc
-    theo `published_at` trong khoảng UTC nửa mở [start_utc, end_utc).
+    theo `time_col` (mặc định `published_at`) trong khoảng UTC nửa mở [start_utc, end_utc).
     Dashboard chính chỉ sử dụng kết quả FinBERT và loại dữ liệu demo.
     """
 
@@ -299,6 +313,7 @@ def load_news(
         model="finbert",
         since=iso_utc(start_ts) if start_ts is not None else None,
         until=iso_utc(end_ts) if end_ts is not None else None,
+        time_col=time_col,
     )
 
     if df.empty:

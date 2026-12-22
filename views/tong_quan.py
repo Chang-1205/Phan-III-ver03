@@ -117,12 +117,32 @@ def render():
     )
 
     historical = ui.is_historical()
-    all_prices = ui.load_prices(use_mode=False) if historical else ui.load_prices()
-    all_news_rel, all_news_tag = (
-        ui.load_news(use_mode=False) if historical else ui.load_news()
-    )
-    prices = ui.load_prices() if historical else all_prices
-    news_rel, news_tag = ui.load_news() if historical else (all_news_rel, all_news_tag)
+    all_prices = ui.load_prices(use_mode=False)
+    all_news_rel, all_news_tag = ui.load_news(use_mode=False)
+
+    if historical:
+        bounds = ui.selected_utc_bounds()
+        if bounds is not None:
+            start_utc, end_utc = bounds
+            prices = all_prices[
+                (all_prices["timestamp"] >= start_utc)
+                & (all_prices["timestamp"] < end_utc)
+            ].copy() if len(all_prices) else all_prices
+            news_rel = all_news_rel[
+                (all_news_rel["published_at"] >= start_utc)
+                & (all_news_rel["published_at"] < end_utc)
+            ].copy() if len(all_news_rel) else all_news_rel
+            news_tag = all_news_tag[
+                (all_news_tag["published_at"] >= start_utc)
+                & (all_news_tag["published_at"] < end_utc)
+            ].copy() if len(all_news_tag) else all_news_tag
+        else:
+            prices = all_prices.iloc[0:0].copy()
+            news_rel = all_news_rel.iloc[0:0].copy()
+            news_tag = all_news_tag.iloc[0:0].copy()
+    else:
+        prices = all_prices
+        news_rel, news_tag = all_news_rel, all_news_tag
 
     states = {n: sm.state(n) for n in sm.SERVICES}
 
@@ -257,6 +277,9 @@ def render():
         )
 
         st.code(sm.log_tail(name) or "Chưa có nhật ký.")
+
+        if historical:
+            st.caption("Công cụ đối soát Flink – Python chạy trên toàn bộ dữ liệu Live đã lưu (không giới hạn theo khoảng Historical).")
 
         if st.button("Đối soát Flink – Python"):
             from modules.data_pipeline import evaluate_pipeline as ep

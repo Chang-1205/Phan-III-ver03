@@ -45,6 +45,16 @@ choice = st.selectbox(
     "Mã cổ phiếu",
     [ALL, *selected],
 )
+baseline = st.radio(
+    "Mốc cơ sở Event Study (kiểm tra độ nhạy)",
+    ["floor", "next"],
+    horizontal=True,
+    format_func=lambda b: (
+        "Cửa sổ trước/đúng lúc tin (floor — mặc định)"
+        if b == "floor"
+        else "Cửa sổ đầy đủ sau tin (next — loại giá trước tin)"
+    ),
+)
 
 
 def render():
@@ -56,28 +66,21 @@ def render():
     ev = pl.event_study(
         news,
         prices,
-        baseline="floor",
+        baseline=baseline,
     )
 
     if choice != ALL:
         ev = ev[ev["symbol"] == choice]
 
-    a, b = st.columns(2)
+    a, b, c = st.columns(3)
 
-    if choice != ALL:
-        selected_news = news[news["symbol"] == choice]
-    else:
-        selected_news = news
+    selected_news = news[news["symbol"] == choice] if choice != ALL else news
+    unique_news = int(selected_news["news_id"].nunique()) if len(selected_news) else 0
+    matched_news = int(ev["news_id"].nunique()) if len(ev) else 0
 
-    a.metric(
-        "Tin liên quan",
-        len(selected_news),
-    )
-
-    b.metric(
-        "Tin ghép được với dữ liệu giá",
-        ev["news_id"].nunique(),
-    )
+    a.metric("Bài tin liên quan (duy nhất)", unique_news)
+    b.metric("Bài tin ghép được với giá", matched_news)
+    c.metric("Bản ghi (tin × mã)", len(selected_news))
 
     if ev.empty:
         st.info(
@@ -96,17 +99,16 @@ def render():
             "Mốc mục tiêu sau tin (phút)": (
                 summary["k"] * ncfg.WINDOW_SECONDS // 60
             ),
+            "Số cặp tin–giá": summary["n"],
             "Số cụm độc lập": summary["n_clusters"],
             "Số phiên giao dịch": summary["n_sessions"],
-            "Tương quan Spearman": (
-                summary["spearman_cluster"].round(3)
-            ),
-            "Lợi suất điều chỉnh theo nhóm TB (%)": (
-                summary["k"].map(means).round(4)
-            ),
-            "Giá trị p (Bonferroni)": (
-                summary["p_bonf"].round(3)
-            ),
+            "Spearman (cụm)": summary["spearman_cluster"].round(3),
+            "Đúng hướng (cụm)": [
+                f"{int(h)}/{int(ns)}" for h, ns in zip(summary["hits_cluster"], summary["n_signed_cluster"])
+            ],
+            "Lợi suất điều chỉnh TB (%)": summary["k"].map(means).round(4),
+            "p hoán vị (cụm)": summary["p_perm_cluster"].round(3),
+            "p Bonferroni (cụm)": summary["p_bonf"].round(3),
             "Điều kiện mẫu": summary["enough_n"].map(
                 {
                     True: "Đủ",
@@ -132,14 +134,9 @@ def render():
             "Các kết quả hiện tại chỉ mang tính mô tả."
         )
 
-    st.caption(
-        "Một cụm độc lập được xác định theo cặp mã cổ phiếu × cửa sổ "
-        "công bố tin. Các tin cùng mã trong cùng cửa sổ có thể dùng "
-        "chung một kết quả biến động giá nên không được xem là "
-        "các quan sát độc lập riêng biệt. "
-        "Giá trị p sử dụng kiểm định hoán vị và hiệu chỉnh Bonferroni "
-        "theo các chân trời phân tích."
-    )
+    with st.expander("Giới hạn suy luận thống kê (kèm số liệu hiện tại)"):
+        for line in pl.inference_limits(summary, matched_news):
+            st.markdown(f"- {line}")
 
     st.caption(
         "Do dữ liệu giá được tổng hợp theo cửa sổ 1 phút, "
@@ -176,6 +173,40 @@ def render():
         fig,
         width="stretch",
     )
+
+    export_ev = ev.copy()
+    export_ev["published_at"] = ui.vn_time(pd.to_datetime(export_ev["published_at"], utc=True))
+    slug = ui.range_slug()
+    file_name = f"event_study_{baseline}_{slug}.csv" if slug else f"event_study_{baseline}.csv"
+    st.download_button(
+        "Tải kết quả Event Study (CSV)",
+        export_ev.to_csv(index=False).encode("utf-8-sig"),
+        file_name,
+        "text/csv",
+    )
+
+    if len(selected) > 1:
+        with st.expander("Mở rộng: Cảm xúc tích luỹ và biến động giá cửa sổ kế tiếp"):
+            half_life = st.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
+            sa_stats, sa_panel = pl.state_analysis(news, prices, half_life_min=float(half_life), horizon=1)
+            if choice != ALL and not sa_panel.empty:
+                sub = sa_panel[sa_panel["symbol"] == choice]
+                st.caption(
+                    f"Số cặp quan sát ({choice}): {len(sub):,} "
+                    "(kiểm định tổng thể bên dưới tính trên toàn bộ nhóm mã)."
+                )
+            if sa_stats.get("n", 0) == 0:
+                st.info("Chưa đủ cửa sổ giá của ít nhất 2 mã để tính chỉ số cảm xúc tích luỹ.")
+            else:
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("Số cặp (mã × cửa sổ)", f"{sa_stats['n']:,}")
+                m2.metric("Spearman", f"{sa_stats['spearman']:.3f}" if pd.notna(sa_stats.get("spearman")) else "-")
+                m3.metric("Pearson", f"{sa_stats['pearson']:.3f}" if pd.notna(sa_stats.get("pearson")) else "-")
+                m4.metric("p hoán vị", f"{sa_stats['p_perm']:.3f}" if pd.notna(sa_stats.get("p_perm")) else "-")
+                st.caption(
+                    "Chỉ số tại mỗi cửa sổ chỉ dùng các tin đã công bố trước hoặc tại mốc đó "
+                    "(không dùng thông tin tương lai). Đây là phân tích mô tả, không phải mô hình dự báo giá."
+                )
 
 
 ui.live(render)

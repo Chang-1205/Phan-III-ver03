@@ -101,6 +101,7 @@ def preprocess(articles: list[dict], symbols: list[str] | None = None) -> list[d
             model_text = build_model_text(a["headline"], a["summary"])
             rows.append({
                 "news_id": a["id"], "symbol": sym, "published_at": a["published_at"],
+                "collected_at": a.get("collected_at"),
                 "provider": a.get("provider", ""), "source": a.get("source", ""),
                 "headline": a["headline"], "summary": a["summary"], "url": a.get("url", ""),
                 "relevance": rel, "text": model_text, "language": detect_language(model_text),

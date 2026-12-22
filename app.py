@@ -84,7 +84,9 @@ with st.sidebar:
             key="hist_end",
         )
 
-        if start_date > end_date:
+        if start_date is None or end_date is None:
+            st.error("Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.")
+        elif start_date > end_date:
             st.error("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
         else:
             st.caption(
@@ -92,10 +94,9 @@ with st.sidebar:
                 "Chế độ Historical không tự làm mới."
             )
             st.caption(
-                "Lưu ý: bảng `news_scored` hiện chưa có `collected_at` tin cậy, "
-                "nên tin tức được lọc theo `published_at` (ngày xuất bản), "
-                "chưa tái dựng chính xác trạng thái tin hệ thống đã biết tại một "
-                "thời điểm trong quá khứ."
+                "Lưu ý: tin tức mặc định lọc theo `published_at` (ngày xuất bản). "
+                "Cột `collected_at` chỉ có ở các tin thu thập sau khi cập nhật "
+                "(tin cũ giữ NULL, không suy diễn lại)."
             )
 
     with st.expander("Thông tin nâng cao"):
