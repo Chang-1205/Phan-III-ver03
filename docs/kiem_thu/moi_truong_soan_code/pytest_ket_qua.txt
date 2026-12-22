@@ -1,0 +1,184 @@
+# pytest
+Thời điểm: 2026-12-21T01:36:23Z
+Python: 3.12.3
+Java: openjdk version "21.0.13.1" 2026-11-17
+Gói: apache-flink==2.3.1, confluent-kafka==2.16.2, alpaca-py==0.45.0, pandas==2.2.3, numpy==2.1.3, streamlit==1.68.0, plotly==7.2.0, pytest==9.2.0
+Lệnh: /tmp/cv/bin/python -m pytest -v -rs
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/cv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/claude/Phan-III
+plugins: anyio-4.16.0
+collecting ... collected 125 items
+
+tests/test_dashboard_status.py::test_freshness_levels PASSED             [  0%]
+tests/test_dashboard_status.py::test_missing_symbols_are_named_not_silently_dropped PASSED [  1%]
+tests/test_dashboard_status.py::test_symbol_count_problem_message PASSED [  2%]
+tests/test_dashboard_status.py::test_evidence_bundle_collects_same_run_artifacts PASSED [  3%]
+tests/test_dashboard_status.py::test_package_zip_excludes_secrets_runtime_and_test_state PASSED [  4%]
+tests/test_dashboard_status.py::test_dashboard_chart_frames_and_metrics PASSED [  4%]
+tests/test_dashboard_status.py::test_run_and_log_records_exit_code_and_environment PASSED [  5%]
+tests/test_dashboard_status.py::test_handover_check_accepts_only_real_passing_evidence PASSED [  6%]
+tests/test_dashboard_status.py::test_freeze_lock_closure_includes_indirect_dependencies_and_respects_markers PASSED [  7%]
+tests/test_dashboard_status.py::test_freeze_lock_runtime_facts_and_drift_check PASSED [  8%]
+tests/test_dashboard_status.py::test_handover_lock_status_requires_full_closure_and_runtime_record PASSED [  8%]
+tests/test_dashboard_status.py::test_handover_bundle_consistency_checks_ack_store_and_lock_hash PASSED [  9%]
+tests/test_integration_redpanda.py::test_collector_delivery_callbacks_confirm_real_broker SKIPPED [ 10%]
+tests/test_integration_redpanda.py::test_manual_commit_resumes_from_committed_offset SKIPPED [ 11%]
+tests/test_integration_redpanda.py::test_flink_checkpoint_directory_is_created SKIPPED [ 12%]
+tests/test_reliability_iiib.py::test_worker_commits_offsets_only_after_store_and_delivery PASSED [ 12%]
+tests/test_reliability_iiib.py::test_worker_does_not_commit_when_delivery_to_scored_fails PASSED [ 13%]
+tests/test_reliability_iiib.py::test_worker_rereading_a_batch_does_not_duplicate_rows PASSED [ 14%]
+tests/test_reliability_iiib.py::test_worker_isolates_bad_json_into_dead_letter_and_still_commits PASSED [ 15%]
+tests/test_reliability_iiib.py::test_worker_isolates_poison_article_but_keeps_good_ones PASSED [ 16%]
+tests/test_reliability_iiib.py::test_language_detection_vi_en_other PASSED [ 16%]
+tests/test_reliability_iiib.py::test_finbert_never_scores_non_english_but_lexicon_scores_vietnamese PASSED [ 17%]
+tests/test_reliability_iiib.py::test_collector_marks_seen_only_after_delivery_confirmed PASSED [ 18%]
+tests/test_reliability_iiib.py::test_collector_keeps_failed_article_for_retry_then_drops_after_max_attempts PASSED [ 19%]
+tests/test_reliability_iiib.py::test_collector_recovers_when_broker_comes_back PASSED [ 20%]
+tests/test_reliability_iiib.py::test_overlapping_query_window_never_moves_past_overlap_or_before_initial PASSED [ 20%]
+tests/test_reliability_iiib.py::test_get_with_retry_retries_429_and_5xx_but_not_403 PASSED [ 21%]
+tests/test_reliability_iiib.py::test_get_with_retry_raises_after_network_errors PASSED [ 22%]
+tests/test_reliability_iiib.py::test_model_coverage_explains_lexicon_only_by_language PASSED [ 23%]
+tests/test_reliability_iiib.py::test_gold_comparison_uses_same_samples_supported_by_all_models PASSED [ 24%]
+tests/test_reliability_iiib.py::test_source_quality_separates_coverage_from_quality PASSED [ 24%]
+tests/test_reliability_iiib.py::test_buffer_error_is_retried_after_polling_not_treated_as_lost PASSED [ 25%]
+tests/test_reliability_iiib.py::test_persistent_buffer_error_makes_batch_retryable_without_commit PASSED [ 26%]
+tests/test_reliability_iiib.py::test_immediate_kafka_exception_counts_as_failure_and_blocks_commit PASSED [ 27%]
+tests/test_reliability_iiib.py::test_collector_buffer_error_is_retried_then_confirmed PASSED [ 28%]
+tests/test_reliability_iiib.py::test_collector_immediate_error_goes_to_retry_queue PASSED [ 28%]
+tests/test_reliability_iiib.py::test_setup_flink_verifies_sha1_before_writing PASSED [ 29%]
+tests/test_reliability_iiib.py::test_setup_flink_is_pinned_and_never_falls_back PASSED [ 30%]
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version PASSED [ 31%]
+tests/test_reliability_iiib.py::test_collector_prolonged_source_outage_keeps_cutoff_and_recovers_missed_articles PASSED [ 32%]
+tests/test_reliability_iiib.py::test_collector_cutoff_does_not_advance_while_broker_rejects_articles PASSED [ 32%]
+tests/test_reliability_iiib.py::test_get_with_retry_persistent_503_exhausts_retries_and_returns_last_response PASSED [ 33%]
+tests/test_reliability_iiib.py::test_aliases_json_extends_defaults_and_flags_missing PASSED [ 34%]
+tests/test_reliability_iiib.py::test_shipped_aliases_json_covers_the_example_replacement_symbols PASSED [ 35%]
+tests/test_reliability_iiib.py::test_verify_finbert_checks_with_fake_model_and_pin PASSED [ 36%]
+tests/test_reliability_iiib.py::test_verify_redpanda_flow_validates_agg_messages PASSED [ 36%]
+tests/test_reliability_iiib.py::test_preflight_helpers PASSED            [ 37%]
+tests/test_reliability_iiib.py::test_crosscheck_alpaca_bars_alignment_and_tolerance PASSED [ 38%]
+tests/test_reliability_iiib.py::test_crosscheck_trade_id_capture_rate PASSED [ 39%]
+tests/test_reliability_iiib.py::test_drill_trades_expected_windows_and_comparison_logic PASSED [ 40%]
+tests/test_reliability_iiib.py::test_drill_compare_reports_every_anomalous_message_outside_expected_set PASSED [ 40%]
+tests/test_reliability_iiib.py::test_stock_data_dir_env_isolates_status_files PASSED [ 41%]
+tests/test_reliability_iiib.py::test_cohen_kappa_and_merge_flow PASSED   [ 42%]
+tests/test_reliability_iiib.py::test_skip_items_are_excluded_and_meta_is_written PASSED [ 43%]
+tests/test_reliability_iiib.py::test_labeling_page_saves_labels_and_hides_model_scores PASSED [ 44%]
+tests/test_sentiment_iiib.py::test_clean_text_html_url_quotes PASSED     [ 44%]
+tests/test_sentiment_iiib.py::test_dedupe_near_duplicates PASSED         [ 45%]
+tests/test_sentiment_iiib.py::test_relevance_and_roundup_filter PASSED   [ 46%]
+tests/test_sentiment_iiib.py::test_dashboard_settings_save_and_reload_all_preferences PASSED [ 47%]
+tests/test_sentiment_iiib.py::test_dashboard_settings_reject_invalid_refresh_interval PASSED [ 48%]
+tests/test_sentiment_iiib.py::test_dashboard_settings_migrates_old_relevance_preference PASSED [ 48%]
+tests/test_sentiment_iiib.py::test_lexicon_polarity_and_negation PASSED  [ 49%]
+tests/test_sentiment_iiib.py::test_vietnamese_input_uses_vietnamese_lexicon PASSED [ 50%]
+tests/test_sentiment_iiib.py::test_finbert_wrapper_with_fake_pipeline PASSED [ 51%]
+tests/test_sentiment_iiib.py::test_process_and_storage_idempotent PASSED [ 52%]
+tests/test_sentiment_iiib.py::test_price_loader_reports_missing_contract_columns PASSED [ 52%]
+tests/test_sentiment_iiib.py::test_price_loader_prefers_sqlite_over_csv PASSED [ 53%]
+tests/test_sentiment_iiib.py::test_price_loader_does_not_fall_back_to_stale_csv_when_sqlite_is_empty PASSED [ 54%]
+tests/test_sentiment_iiib.py::test_news_article_is_republished_for_a_newly_selected_symbol PASSED [ 55%]
+tests/test_sentiment_iiib.py::test_event_study_excess_return_math PASSED [ 56%]
+tests/test_sentiment_iiib.py::test_event_study_skips_news_outside_price_range PASSED [ 56%]
+tests/test_sentiment_iiib.py::test_event_study_skips_when_no_peer_price_is_available PASSED [ 57%]
+tests/test_sentiment_iiib.py::test_decayed_sentiment_no_lookahead_and_half_life PASSED [ 58%]
+tests/test_sentiment_iiib.py::test_correlation_perfect_and_binomial PASSED [ 59%]
+tests/test_sentiment_iiib.py::test_yahoo_parser PASSED                   [ 60%]
+tests/test_sentiment_iiib.py::test_auto_falls_back_to_yahoo_when_alpaca_denied PASSED [ 60%]
+tests/test_sentiment_iiib.py::test_daily_analysis_assigns_after_close_to_next_session PASSED [ 61%]
+tests/test_sentiment_iiib.py::test_event_study_baseline_next_uses_only_prices_after_news PASSED [ 62%]
+tests/test_sentiment_iiib.py::test_state_panel_has_no_lookahead PASSED   [ 63%]
+tests/test_sentiment_iiib.py::test_summary_flags_small_sample_and_bonferroni PASSED [ 64%]
+tests/test_sentiment_iiib.py::test_source_log_records_denied_alpaca PASSED [ 64%]
+tests/test_sentiment_iiib.py::test_finbert_and_lexicon_have_separate_status_paths PASSED [ 65%]
+tests/test_sentiment_iiib.py::test_event_study_counts_independent_clusters_not_news PASSED [ 66%]
+tests/test_sentiment_iiib.py::test_enough_n_requires_both_clusters_and_sessions PASSED [ 67%]
+tests/test_sentiment_iiib.py::test_cluster_p_value_is_less_optimistic_than_news_level_when_news_are_duplicated PASSED [ 68%]
+tests/test_sentiment_iiib.py::test_inference_limits_text_has_run_numbers_and_structural_caveats PASSED [ 68%]
+tests/test_windowing.py::test_symbol_list_parser_supports_custom_count_and_validation PASSED [ 69%]
+tests/test_windowing.py::test_price_and_news_modules_use_same_symbol_configuration PASSED [ 70%]
+tests/test_windowing.py::test_saving_symbols_preserves_other_environment_settings PASSED [ 71%]
+tests/test_windowing.py::test_live_stream_subscription_changes_only_requested_symbols PASSED [ 72%]
+tests/test_windowing.py::test_window_bounds_aligned PASSED               [ 72%]
+tests/test_windowing.py::test_ohlc_volume_and_close_by_event_time PASSED [ 73%]
+tests/test_windowing.py::test_same_event_timestamp_uses_ingestion_time_as_tiebreaker PASSED [ 74%]
+tests/test_windowing.py::test_split_by_symbol_and_window PASSED          [ 75%]
+tests/test_windowing.py::test_producer_restart_inside_one_window_yields_one_row_with_all_trades PASSED [ 76%]
+tests/test_windowing.py::test_contract_row_has_price_columns_and_provenance PASSED [ 76%]
+tests/test_windowing.py::test_write_contract_csv_header PASSED           [ 77%]
+tests/test_windowing.py::test_consumer_timestamp_parsing PASSED          [ 78%]
+tests/test_windowing.py::test_flink_sql_uses_event_time_for_ohlc_and_carries_provenance PASSED [ 79%]
+tests/test_windowing.py::test_consumer_migrates_sqlite_and_persists_run_provenance PASSED [ 80%]
+tests/test_windowing.py::test_consumer_does_not_depend_on_csv_export PASSED [ 80%]
+tests/test_windowing.py::test_consumer_rejects_inconsistent_ohlc PASSED  [ 81%]
+tests/test_windowing.py::test_official_experiment_requires_exactly_five_symbols PASSED [ 82%]
+tests/test_windowing.py::test_consumer_is_idempotent_after_restart_and_logs_invalid PASSED [ 83%]
+tests/test_windowing.py::test_late_data_report_counts_simulated_and_dropped_trades PASSED [ 84%]
+tests/test_windowing.py::test_flink_restore_is_refused_when_window_or_watermark_changes PASSED [ 84%]
+tests/test_windowing.py::test_same_event_ms_is_ordered_by_trade_id_then_seq_not_by_arrival PASSED [ 85%]
+tests/test_windowing.py::test_producer_sink_drops_reconnect_duplicates_and_numbers_trades PASSED [ 86%]
+tests/test_windowing.py::test_failed_delivery_does_not_burn_the_trade_id PASSED [ 87%]
+tests/test_windowing.py::test_trade_id_is_remembered_only_after_ack_and_in_flight_resend_is_dropped PASSED [ 88%]
+tests/test_windowing.py::test_immediate_produce_failures_release_the_trade_id PASSED [ 88%]
+tests/test_windowing.py::test_buffer_error_is_retried_once_then_releases_id PASSED [ 89%]
+tests/test_windowing.py::test_raw_log_contains_only_acked_trades PASSED  [ 90%]
+tests/test_windowing.py::test_dedup_survives_producer_restart_via_ack_store PASSED [ 91%]
+tests/test_windowing.py::test_dedup_memory_is_bounded_by_event_time_horizon PASSED [ 92%]
+tests/test_windowing.py::test_recent_ids_evict_by_event_time_not_insertion_order PASSED [ 92%]
+tests/test_windowing.py::test_recent_ids_survive_many_random_operations_consistently PASSED [ 93%]
+tests/test_windowing.py::test_ack_store_primary_key_batching_and_crash_safety PASSED [ 94%]
+tests/test_windowing.py::test_raw_trades_loader_tolerates_truncated_last_line PASSED [ 95%]
+tests/test_windowing.py::test_report_flags_duplicate_trade_ids_in_raw_log PASSED [ 96%]
+tests/test_windowing.py::test_ack_store_keeps_buffer_on_write_failure_then_recovers PASSED [ 96%]
+tests/test_windowing.py::test_ack_store_buffer_cap_drops_oldest_and_counts PASSED [ 97%]
+tests/test_windowing.py::test_ack_store_quarantines_corrupt_file_and_creates_fresh_store PASSED [ 98%]
+tests/test_windowing.py::test_ack_store_disabled_when_location_unusable_and_never_raises PASSED [ 99%]
+tests/test_windowing.py::test_sink_keeps_streaming_when_ack_store_is_disabled_or_failing PASSED [100%]
+
+=============================== warnings summary ===============================
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:20: PyparsingDeprecationWarning: 'setName' deprecated - use 'set_name'
+    token = pp.Word(tchar).setName("token")
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:21: PyparsingDeprecationWarning: 'leaveWhitespace' deprecated - use 'leave_whitespace'
+    token68 = pp.Combine(pp.Word("-._~+/" + pp.nums + pp.alphas) + pp.Optional(pp.Word("=").leaveWhitespace())).setName(
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:21: PyparsingDeprecationWarning: 'setName' deprecated - use 'set_name'
+    token68 = pp.Combine(pp.Word("-._~+/" + pp.nums + pp.alphas) + pp.Optional(pp.Word("=").leaveWhitespace())).setName(
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:25: PyparsingDeprecationWarning: 'setName' deprecated - use 'set_name'
+    quoted_string = pp.dblQuotedString.copy().setName("quoted-string").setParseAction(unquote)
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:25: PyparsingDeprecationWarning: 'setParseAction' deprecated - use 'set_parse_action'
+    quoted_string = pp.dblQuotedString.copy().setName("quoted-string").setParseAction(unquote)
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:26: PyparsingDeprecationWarning: 'setName' deprecated - use 'set_name'
+    auth_param_name = token.copy().setName("auth-param-name").addParseAction(downcaseTokens)
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:26: PyparsingDeprecationWarning: 'addParseAction' deprecated - use 'add_parse_action'
+    auth_param_name = token.copy().setName("auth-param-name").addParseAction(downcaseTokens)
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:28: PyparsingDeprecationWarning: 'delimitedList' deprecated - use 'DelimitedList'
+    params = pp.Dict(pp.delimitedList(pp.Group(auth_param)))
+
+tests/test_reliability_iiib.py::test_setup_flink_check_flags_wrong_recorded_version
+  /tmp/cv/lib/python3.12/site-packages/httplib2/auth.py:34: PyparsingDeprecationWarning: 'delimitedList' deprecated - use 'DelimitedList'
+    www_authenticate = pp.delimitedList(pp.Group(challenge))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_integration_redpanda.py:49: Đặt RUN_INTEGRATION=1 và bật Redpanda (docker compose up -d) để chạy
+SKIPPED [1] tests/test_integration_redpanda.py:60: Đặt RUN_INTEGRATION=1 và bật Redpanda (docker compose up -d) để chạy
+SKIPPED [1] tests/test_integration_redpanda.py:93: Đặt RUN_FLINK_INTEGRATION=1 (cần PyFlink, Java, JAR)
+================= 122 passed, 3 skipped, 9 warnings in 32.47s ==================
+
+Mã thoát: 0

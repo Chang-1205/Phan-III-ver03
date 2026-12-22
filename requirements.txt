@@ -1,0 +1,17 @@
+# Python 3.9 - 3.12 (PyFlink chưa hỗ trợ 3.13). Java 17 hoặc 21 cho PyFlink 2.x.
+# Giữ nguyên các dòng của bản phát triển ban đầu để KHÔNG ép cài lại những gói bạn đã cài sẵn.
+# ---- Dùng chung / Phần III.A ----
+pandas
+numpy
+plotly
+streamlit>=1.50
+psutil>=1.50
+python-dotenv
+confluent-kafka
+alpaca-py
+# Kafka SQL connector 5.1.0-2.3 chỉ khớp dòng Flink 2.3.x; nếu máy bạn đã cài 2.3.x thì giữ nguyên, không cần cài lại.
+apache-flink>=2.3,<2.4
+pytest
+# ---- Phần III.B ----
+requests
+tzdata

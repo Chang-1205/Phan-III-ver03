@@ -1,0 +1,88 @@
+# Lock closure=full: toàn bộ phụ thuộc Python (trực tiếp + gián tiếp), sinh bởi scripts/freeze_lock.py lúc 2026-12-20T12:55:38Z, Python 3.12.3.
+# Khóa: mọi gói Python (trực tiếp và gián tiếp) của môi trường đã chạy. Chỉ ghi nhận, không đảm bảo tái lập bit-for-bit: Python, Java, hệ điều hành, JAR connector (SHA-256), Docker image (tag), trọng số FinBERT (revision).
+# Runtime xem environment_lock.json. Cài thường ngày vẫn dùng requirements.txt; file này để tái lập phụ thuộc Python.
+alpaca-py==0.45.0
+altair==6.4.0  # gián tiếp
+annotated-types==0.8.0  # gián tiếp
+anyio==4.16.0  # gián tiếp
+apache-beam==2.61.0  # gián tiếp
+apache-flink==2.3.1
+apache-flink-libraries==2.3.1  # gián tiếp
+attrs==26.1.0  # gián tiếp
+avro==1.12.2  # gián tiếp
+certifi==2026.11.20  # gián tiếp
+charset-normalizer==3.5.3  # gián tiếp
+click==8.5.1  # gián tiếp
+cloudpickle==2.2.1  # gián tiếp
+confluent-kafka==2.16.2
+crcmod==1.7  # gián tiếp
+dill==0.3.1.1  # gián tiếp
+dnspython==2.9.2  # gián tiếp
+docopt==0.6.2  # gián tiếp
+fastavro==1.14.0  # gián tiếp
+fasteners==0.20  # gián tiếp
+find-libpython==0.5.1  # gián tiếp
+grpcio==1.65.5  # gián tiếp
+h11==0.16.0  # gián tiếp
+hdfs==2.7.3  # gián tiếp
+httplib2==0.22.0  # gián tiếp
+idna==3.22  # gián tiếp
+iniconfig==2.3.1  # gián tiếp
+itsdangerous==2.2.0  # gián tiếp
+jinja2==3.1.6  # gián tiếp
+jsonpickle==3.4.2  # gián tiếp
+jsonschema==4.26.0  # gián tiếp
+jsonschema-specifications==2025.9.1  # gián tiếp
+markupsafe==3.0.4  # gián tiếp
+msgpack==1.2.4  # gián tiếp
+narwhals==2.31.0  # gián tiếp
+numpy==2.1.3
+objsize==0.7.1  # gián tiếp
+orjson==3.13.0  # gián tiếp
+packaging==26.4  # gián tiếp
+pandas==2.2.3
+pemja==0.5.8  # gián tiếp
+pillow==13.0.0  # gián tiếp
+plotly==7.2.0
+pluggy==1.7.0  # gián tiếp
+proto-plus==1.28.2  # gián tiếp
+protobuf==5.29.6  # gián tiếp
+psutil==7.2.2
+py4j==0.10.9.7  # gián tiếp
+pyarrow==16.1.0  # gián tiếp
+pyarrow-hotfix==0.7  # gián tiếp
+pydantic==2.14.4  # gián tiếp
+pydantic-core==2.50.5  # gián tiếp
+pydeck==0.9.4  # gián tiếp
+pydot==1.4.2  # gián tiếp
+pygments==2.21.0  # gián tiếp
+pyjwt==2.15.1  # gián tiếp
+pymongo==4.20.3  # gián tiếp
+pyparsing==3.3.4  # gián tiếp
+pytest==9.2.0
+python-dateutil==2.9.0.post0  # gián tiếp
+python-dotenv==1.2.4
+python-multipart==0.0.37  # gián tiếp
+pytz==2026.6  # gián tiếp
+pyyaml==6.0.5  # gián tiếp
+redis==5.3.1  # gián tiếp
+referencing==0.37.0  # gián tiếp
+regex==2026.12.19  # gián tiếp
+requests==2.34.2
+rpds-py==2026.9.1  # gián tiếp
+ruamel-yaml==0.19.1  # gián tiếp
+six==1.17.0  # gián tiếp
+sortedcontainers==2.4.0  # gián tiếp
+sseclient-py==1.9.0  # gián tiếp
+starlette==1.11.1  # gián tiếp
+streamlit==1.68.0
+typing-extensions==4.16.0  # gián tiếp
+typing-inspection==0.4.5  # gián tiếp
+tzdata==2026.6
+urllib3==2.8.1  # gián tiếp
+uvicorn==0.58.0  # gián tiếp
+watchdog==7.1.1  # gián tiếp
+websockets==17.4  # gián tiếp
+zstandard==0.26.0  # gián tiếp
+# chưa cài (gói trực tiếp, không ghim): transformers
+# chưa cài (gói trực tiếp, không ghim): torch

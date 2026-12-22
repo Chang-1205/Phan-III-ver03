@@ -1,0 +1,17 @@
+# flink_sql
+Thời điểm: 2026-12-20T06:55:07Z
+Python: 3.12.3
+Java: openjdk version "21.0.13.1" 2026-11-17
+Gói: apache-flink==2.3.1, confluent-kafka==2.16.2, pandas==2.2.3, numpy==2.1.3, streamlit==1.68.0, plotly==7.2.0, pytest==9.2.0
+Lệnh: /tmp/fv/bin/python scripts/verify_flink_sql.py
+== kịch bản restart giữa cửa sổ + giao dịch cùng event_ms: 10 giao dịch ==
+ĐẠT AAPL 2027-01-15 08:01:00.000 run_id=runB run_count=2 trades=6
+ĐẠT MSFT 2027-01-15 08:01:00.000 run_id=runA run_count=1 trades=1
+ĐẠT AAPL 2027-01-15 08:02:00.000 run_id=runB run_count=1 trades=2
+ĐẠT MSFT 2027-01-15 08:02:00.000 run_id=runB run_count=1 trades=1
+-> ĐẠT: 4/4 cửa sổ khớp đáp án Python
+== bộ dữ liệu của scripts/drill_redpanda_flink.py (6 cửa sổ x 5 mã): 210 giao dịch ==
+-> ĐẠT: 30/30 cửa sổ khớp đáp án Python
+ĐẠT: SQL Flink khớp đáp án Python ở cả hai bộ dữ liệu.
+
+Mã thoát: 0

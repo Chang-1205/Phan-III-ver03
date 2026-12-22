@@ -1,0 +1,13 @@
+# flink_checkpoint
+Thời điểm: 2026-12-20T06:55:24Z
+Python: 3.12.3
+Java: openjdk version "21.0.13.1" 2026-11-17
+Gói: apache-flink==2.3.1, confluent-kafka==2.16.2, pandas==2.2.3, numpy==2.1.3, streamlit==1.68.0, plotly==7.2.0, pytest==9.2.0
+Lệnh: /tmp/fv/bin/python scripts/verify_flink_checkpoint.py
+Lần 1: chạy mới ~35 giây rồi kill...
+  bộ đếm cuối lần 1 = 156, số checkpoint còn giữ = 3
+Lần 2: khôi phục từ checkpoint mới nhất...
+  bộ đếm đầu lần 2 = 151, cuối = 246
+ĐẠT: job khôi phục trạng thái từ checkpoint sau khi bị kill.
+
+Mã thoát: 0

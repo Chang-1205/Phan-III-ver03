@@ -1,0 +1,37 @@
+{
+  "_ghi_chu": "Alias (tên công ty, sản phẩm, lãnh đạo) để nhận biết bài báo nói về mã nào. Thêm mục cho mỗi mã khi đổi 5 mã mặc định; chữ thường. Mã không có alias chỉ được xếp mức 'tag'.",
+  "GOOGL": [
+    "google",
+    "alphabet",
+    "youtube",
+    "waymo",
+    "sundar pichai",
+    "gemini"
+  ],
+  "META": [
+    "meta platforms",
+    "facebook",
+    "instagram",
+    "whatsapp",
+    "mark zuckerberg"
+  ],
+  "AMD": [
+    "advanced micro devices",
+    "lisa su",
+    "ryzen",
+    "radeon",
+    "epyc"
+  ],
+  "COST": [
+    "costco",
+    "costco wholesale"
+  ],
+  "WMT": [
+    "walmart",
+    "wal-mart",
+    "sam's club"
+  ],
+  "KO": [
+    "coca-cola"
+  ]
+}

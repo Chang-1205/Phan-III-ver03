@@ -1,0 +1,6 @@
+# Tuỳ chọn cho Phần III.B: mô hình FinBERT (khoảng 440 MB tải lần đầu từ Hugging Face)
+# Nếu không cài, III.B tự dùng bộ phân tích từ điển tài chính (lexicon).
+# CHƯA ghim phiên bản vì chưa chạy được FinBERT thật trong môi trường soạn code. Sau khi cài, chạy
+# `python scripts/verify_finbert.py --pin`: nếu đạt, script ghim torch/transformers đúng bản đang chạy vào file này.
+transformers
+torch

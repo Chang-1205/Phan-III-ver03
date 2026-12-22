@@ -1,0 +1,29 @@
+{
+  "created_utc": "2026-12-20T12:55:38Z",
+  "lock_scope": "Khóa: mọi gói Python (trực tiếp và gián tiếp) của môi trường đã chạy. Chỉ ghi nhận, không đảm bảo tái lập bit-for-bit: Python, Java, hệ điều hành, JAR connector (SHA-256), Docker image (tag), trọng số FinBERT (revision).",
+  "python": "3.12.3",
+  "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+  "packages": {
+    "apache-flink": "2.3.1",
+    "confluent-kafka": "2.16.2",
+    "alpaca-py": "0.45.0",
+    "pandas": "2.2.3",
+    "streamlit": "1.68.0"
+  },
+  "flink_connector": {
+    "version": null,
+    "sha256": null,
+    "size_bytes": null
+  },
+  "docker_images": {
+    "redpanda-0": "docker.redpanda.com/redpandadata/redpanda:v26.1.9",
+    "console": "docker.redpanda.com/redpandadata/console:v3.8.0"
+  },
+  "finbert": {
+    "model": "ProsusAI/finbert",
+    "revision": null,
+    "torch": null,
+    "transformers": null
+  }
+}

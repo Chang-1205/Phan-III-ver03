@@ -1,0 +1,52 @@
+# Redpanda 1 broker + Redpanda Console (dùng cho Phần III.A)
+# Chạy:   docker compose up -d
+# Console: http://localhost:8080
+# Kafka API cho code Python chạy trên máy host: localhost:19092
+# Dừng và xoá dữ liệu: docker compose down -v
+name: stock-pipeline
+
+networks:
+  redpanda_network:
+    driver: bridge
+
+volumes:
+  redpanda-0: null
+
+services:
+  redpanda-0:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.1.9
+    container_name: redpanda-0
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      # Địa chỉ broker quảng bá cho client: internal cho container, external cho máy host
+      - --advertise-kafka-addr internal://redpanda-0:9092,external://localhost:19092
+      - --mode dev-container
+      - --smp 1
+      - --default-log-level=info
+    volumes:
+      - redpanda-0:/var/lib/redpanda/data
+    networks:
+      - redpanda_network
+    ports:
+      - "19092:19092"   # Kafka API (máy host)
+      - "9644:9644"     # Admin API
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  console:
+    image: docker.redpanda.com/redpandadata/console:v3.8.0
+    container_name: stock-redpanda-console
+    networks:
+      - redpanda_network
+    environment:
+      KAFKA_BROKERS: redpanda-0:9092
+    ports:
+      - "8080:8080"
+    depends_on:
+      - redpanda-0
