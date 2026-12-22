@@ -1075,12 +1075,16 @@ def symbol_summary(
         else pd.DataFrame()
     )
 
-    if len(wide) >= 2:
-        total_return = (
-            wide.iloc[-1] / wide.iloc[0] - 1
-        ) * 100
-    else:
-        total_return = pd.Series(dtype=float)
+    # Tính biến động từ cửa sổ hợp lệ đầu tiên đến cuối cùng của TỪNG mã,
+    # tránh mất toàn bộ dữ liệu khi các mã không khớp giao dịch đúng cùng 1 phút biên trên IEX.
+    raw_returns: dict[str, float] = {}
+    if not wide.empty:
+        for col in wide.columns:
+            s = wide[col].dropna()
+            s = s[s > 0]
+            if len(s) >= 2:
+                raw_returns[col] = float((s.iloc[-1] / s.iloc[0] - 1) * 100)
+    total_return = pd.Series(raw_returns, dtype=float)
 
     for sym in (symbols if symbols is not None else cfg.SYMBOLS):
         symbol_news = news[

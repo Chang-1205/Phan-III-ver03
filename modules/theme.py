@@ -441,14 +441,11 @@ def page_header(
     """Hiển thị thanh tiêu đề thống nhất phân biệt rõ Phần III.A / III.B và chế độ Trực tiếp / Lịch sử."""
     part_html = ""
     if part == "IIIA":
-        part_html = '<span class="fbd-pill fbd-pill-iiia">Phần III.A · Dữ liệu giá</span>'
+        part_html = '<span class="fbd-pill fbd-pill-iiia">Luồng dữ liệu giá</span>'
     elif part == "IIIB":
-        part_html = '<span class="fbd-pill fbd-pill-iiib">Phần III.B · Tin tức &amp; cảm xúc</span>'
+        part_html = '<span class="fbd-pill fbd-pill-iiib">Phân tích tin tức</span>'
     elif part == "MERGE":
-        part_html = (
-            '<span class="fbd-pill fbd-pill-iiib">Phần III.B · Tích hợp</span>'
-            '<span class="fbd-pill fbd-pill-iiia">III.A × III.B</span>'
-        )
+        part_html = '<span class="fbd-pill fbd-pill-iiib">Tích hợp đa nguồn</span>'
     else:
         part_html = '<span class="fbd-pill fbd-pill-sys">Điều phối hệ thống</span>'
 
@@ -540,12 +537,12 @@ def ticker_cards(items: Iterable[dict]) -> None:
 
 
 def architecture_flow() -> None:
-    """Sơ đồ luồng tuần tự hai phần III.A và III.B của hệ thống."""
+    """Sơ đồ luồng xử lý song song cho dữ liệu giá và tin tức tài chính."""
     st.markdown(
         """
         <div class="fbd-arch">
             <div class="fbd-arch-lane">
-                <span class="fbd-arch-tag fbd-pill-iiia">PHẦN III.A</span>
+                <span class="fbd-arch-tag fbd-pill-iiia">LUỒNG GIÁ</span>
                 <span class="fbd-node fbd-node-a">Alpaca IEX</span>
                 <span class="fbd-arrow">→</span>
                 <span class="fbd-node fbd-node-a">Thu thập giá</span>
@@ -556,10 +553,10 @@ def architecture_flow() -> None:
                 <span class="fbd-arrow">→</span>
                 <span class="fbd-node fbd-node-a">Lưu trữ (SQLite)</span>
                 <span class="fbd-arrow">→</span>
-                <span class="fbd-node fbd-node-merge">Trang III.A · Giá</span>
+                <span class="fbd-node fbd-node-merge">Dữ liệu giá</span>
             </div>
             <div class="fbd-arch-lane">
-                <span class="fbd-arch-tag fbd-pill-iiib">PHẦN III.B</span>
+                <span class="fbd-arch-tag fbd-pill-iiib">TIN TỨC</span>
                 <span class="fbd-node fbd-node-b">Alpaca / Yahoo RSS</span>
                 <span class="fbd-arrow">→</span>
                 <span class="fbd-node fbd-node-b">Thu thập tin</span>

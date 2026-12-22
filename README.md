@@ -22,12 +22,12 @@ Mọi số liệu trên bảng điều khiển đều lấy từ nguồn dữ li
 | FinBERT (`ProsusAI/finbert`) | Phân tích cảm xúc tin tức tài chính (3 nhãn) |
 | SQLite | Lưu trữ dữ liệu bền vững (chế độ WAL) |
 
-## 3. Cấu trúc giao diện (4 trang tuần tự)
+## 3. Cấu trúc giao diện (4 trang theo luồng tuần tự)
 
-1. **1. Tổng quan hệ thống:** Sơ đồ kiến trúc III.A & III.B, cấu hình danh sách mã (kèm gợi ý bộ mã thanh khoản cao & nhiều tin: `AAPL, MSFT, NVDA, TSLA, AMZN`), điều phối dịch vụ và báo cáo tóm tắt ở chế độ Lịch sử.
-2. **2. III.A · Dữ liệu giá:** Bảng thẻ giá, biểu đồ đường / % thay đổi / nến OHLC kèm khối lượng, so sánh hiệu suất trong kỳ (chế độ Lịch sử), bảng tổng hợp OHLC và xuất CSV.
-3. **3. III.B · Cảm xúc tin tức:** Thống kê định lượng theo mô hình FinBERT (`Điểm = P(Tích cực) − P(Tiêu cực) ∈ [−1, +1]`), biểu đồ phân bố & tỷ trọng, điểm cảm xúc theo thời gian và danh sách tin kèm xác suất.
-4. **4. III.B · Tích hợp tin & giá:** Ma trận góc phần tư cảm xúc × biến động giá theo mã, dòng thời gian hợp nhất giá + tin tức, nghiên cứu sự kiện ngắn hạn trong phiên (1, 3, 5 phút) và phần kiểm định thống kê nâng cao (thu gọn).
+1. **Tổng quan hệ thống:** Sơ đồ luồng dữ liệu giá & tin tức, cấu hình danh sách mã (kèm gợi ý bộ mã thanh khoản cao & nhiều tin: `AAPL, MSFT, NVDA, TSLA, AMZN`), điều phối dịch vụ và báo cáo tóm tắt ở chế độ Lịch sử.
+2. **Dữ liệu giá:** Bảng thẻ giá, biểu đồ đường / % thay đổi / nến OHLC kèm khối lượng, so sánh hiệu suất trong kỳ (chế độ Lịch sử), bảng tổng hợp OHLC và xuất CSV.
+3. **Cảm xúc tin tức:** Thống kê định lượng theo mô hình FinBERT (`Điểm = P(Tích cực) − P(Tiêu cực) ∈ [−1, +1]`), biểu đồ phân bố & tỷ trọng, điểm cảm xúc theo thời gian và danh sách tin kèm xác suất.
+4. **Tích hợp tin & giá:** Tổng quan ma trận cảm xúc × biến động giá theo mã (tính từ cửa sổ hợp lệ đầu đến cuối kỳ của từng mã) và khu vực phân tích chi tiết dạng thẻ gồm: **Dòng thời gian (1 mã)**, **Phản ứng sau tin (1 / 3 / 5 phút)** và **Kiểm định & cảm xúc tích lũy**.
 
 ### Hai chế độ xem
 
@@ -59,7 +59,7 @@ pip install -r requirements-finbert.txt
 streamlit run app.py
 ```
 
-**Bước 4.** Trên trang **1. Tổng quan hệ thống**, chọn mã cổ phiếu (khuyến nghị `AAPL, MSFT, NVDA, TSLA, AMZN` — thay thế mã ít tin như `KO`), bấm **Lưu danh sách mã** rồi bấm **Khởi động hệ thống**.
+**Bước 4.** Trên trang **Tổng quan hệ thống**, chọn mã cổ phiếu (khuyến nghị `AAPL, MSFT, NVDA, TSLA, AMZN` — thay thế mã ít tin như `KO`), bấm **Lưu danh sách mã** rồi bấm **Khởi động hệ thống**.
 
 ## 5. Kiểm chứng & đánh giá kỹ thuật (dòng lệnh)
 

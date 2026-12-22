@@ -14,13 +14,13 @@ current = ui.symbols()
 
 theme.page_header(
     "Tổng quan hệ thống",
-    "Cấu hình danh sách mã cổ phiếu, điều phối dịch vụ và theo dõi hai luồng dữ liệu III.A & III.B.",
+    "Cấu hình danh sách mã cổ phiếu, điều phối dịch vụ và theo dõi hai luồng giá & tin tức.",
     part=None,
     historical=historical,
     range_text=ui.range_label(),
 )
 
-# Sơ đồ luồng tuần tự tách rõ Phần III.A và Phần III.B
+# Sơ đồ luồng xử lý tách riêng dữ liệu giá và tin tức tài chính
 theme.architecture_flow()
 
 if msg := st.session_state.pop("notice", None):
@@ -62,7 +62,7 @@ def _activity_by_hour_chart(prices: pd.DataFrame, news_rel: pd.DataFrame) -> go.
         go.Bar(
             x=[f"{h:02d}h" for h in hours],
             y=p_counts,
-            name="Cửa sổ giá 1 phút (III.A)",
+            name="Cửa sổ giá 1 phút",
             marker_color=theme.PALETTE["iiia"],
             opacity=0.88,
         )
@@ -71,7 +71,7 @@ def _activity_by_hour_chart(prices: pd.DataFrame, news_rel: pd.DataFrame) -> go.
         go.Bar(
             x=[f"{h:02d}h" for h in hours],
             y=n_counts,
-            name="Tin liên quan (III.B)",
+            name="Tin liên quan",
             marker_color=theme.PALETTE["iiib"],
             opacity=0.88,
         )
@@ -96,7 +96,7 @@ def _historical_bullets(prices: pd.DataFrame, news_rel: pd.DataFrame) -> list[st
             f"{ui.vn_short(prices['timestamp'].max().timestamp() * 1000)}"
         )
         bullets.append(
-            f"Luồng giá (III.A): ghi nhận {len(prices):,} cửa sổ 1 phút cho {n_sym} mã "
+            f"Luồng giá: ghi nhận {len(prices):,} cửa sổ 1 phút cho {n_sym} mã "
             f"({total_trades:,} giao dịch, khối lượng {total_vol:,}), phạm vi {span_p} (giờ VN)."
         )
         # Biến động mạnh nhất / yếu nhất trong kỳ (chỉ từ số liệu thật)
@@ -123,7 +123,7 @@ def _historical_bullets(prices: pd.DataFrame, news_rel: pd.DataFrame) -> list[st
             f"Khung giờ có mật độ giao dịch dày nhất: {peak_h:02d}:00 – {peak_h:02d}:59 (giờ VN)."
         )
     else:
-        bullets.append("Luồng giá (III.A): chưa có dữ liệu giá trực tiếp trong khoảng thời gian đã chọn.")
+        bullets.append("Luồng giá: chưa có dữ liệu giá trực tiếp trong khoảng thời gian đã chọn.")
 
     if len(news_rel):
         n_unique = int(news_rel["news_id"].nunique()) if "news_id" in news_rel else len(news_rel)
@@ -132,11 +132,11 @@ def _historical_bullets(prices: pd.DataFrame, news_rel: pd.DataFrame) -> list[st
         neg = int((news_rel["label"] == "negative").sum())
         avg_s = float(news_rel["score"].mean())
         bullets.append(
-            f"Tin tức (III.B): {n_unique:,} bài tin liên quan ({len(news_rel):,} bản ghi tin × mã) — "
+            f"Tin tức: {n_unique:,} bài tin liên quan ({len(news_rel):,} bản ghi tin × mã) — "
             f"Tích cực: {pos}, Trung tính: {neu}, Tiêu cực: {neg} (điểm trung bình {avg_s:+.3f})."
         )
     else:
-        bullets.append("Tin tức (III.B): chưa có tin tức FinBERT liên quan trong khoảng thời gian đã chọn.")
+        bullets.append("Tin tức: chưa có tin tức FinBERT liên quan trong khoảng thời gian đã chọn.")
 
     return bullets
 
@@ -270,11 +270,11 @@ def render():
         "producer": "Thu thập giá (Alpaca IEX)",
     }
     service_part = {
-        "flink": "Phần III.A",
-        "consumer": "Phần III.A",
-        "producer": "Phần III.A",
-        "news": "Phần III.B",
-        "finbert": "Phần III.B",
+        "flink": "Luồng giá",
+        "consumer": "Luồng giá",
+        "producer": "Luồng giá",
+        "news": "Tin tức",
+        "finbert": "Tin tức",
     }
     data_desc = {
         "flink": f"{len(all_prices):,} cửa sổ giá trực tiếp đã lưu",
@@ -292,13 +292,13 @@ def render():
         theme.kpi_row(
             [
                 {
-                    "label": "Cửa sổ giá 1 phút (III.A)",
+                    "label": "Cửa sổ giá 1 phút",
                     "value": f"{len(prices):,}",
                     "sub": f"{int(prices['symbol'].nunique()) if len(prices) else 0} / {len(current)} mã có dữ liệu",
                     "tone": "hist",
                 },
                 {
-                    "label": "Tổng giao dịch (III.A)",
+                    "label": "Tổng giao dịch",
                     "value": (
                         f"{int(prices['trade_count'].fillna(0).sum()):,}"
                         if len(prices) and "trade_count" in prices
@@ -312,7 +312,7 @@ def render():
                     "tone": "blue",
                 },
                 {
-                    "label": "Bài tin liên quan (III.B)",
+                    "label": "Bài tin liên quan",
                     "value": f"{news_rel['news_id'].nunique() if len(news_rel) else 0:,}",
                     "sub": f"{len(news_rel):,} bản ghi tin × mã",
                     "tone": "teal",
@@ -347,13 +347,13 @@ def render():
                 sym_rows.append(
                     {
                         "Mã": sym,
-                        "Cửa sổ giá (III.A)": len(sp),
+                        "Cửa sổ giá": len(sp),
                         "Giá mới nhất kỳ": (
                             f"${sp['close'].fillna(sp['price']).iloc[-1]:,.2f}"
                             if len(sp) and "close" in sp
                             else (f"${sp['price'].iloc[-1]:,.2f}" if len(sp) else "Chưa có")
                         ),
-                        "Số tin liên quan (III.B)": len(sn),
+                        "Số tin liên quan": len(sn),
                         "Cảm xúc TB": sn["score"].mean() if len(sn) else None,
                     }
                 )
@@ -398,7 +398,7 @@ def render():
         theme.kpi_row(
             [
                 {
-                    "label": "Cửa sổ giá 1 phút (III.A)",
+                    "label": "Cửa sổ giá 1 phút",
                     "value": f"{len(prices):,}",
                     "sub": f"{int(prices['symbol'].nunique()) if len(prices) else 0} / {len(current)} mã có giá",
                     "tone": "blue",
@@ -414,7 +414,7 @@ def render():
                     "tone": "blue",
                 },
                 {
-                    "label": "Bài tin đã phân tích (III.B)",
+                    "label": "Bài tin đã phân tích",
                     "value": f"{news_rel['news_id'].nunique() if len(news_rel) else 0:,}",
                     "sub": f"Ngoài ra có {news_tag['news_id'].nunique() if len(news_tag) else 0:,} tin chỉ gắn mã",
                     "tone": "teal",

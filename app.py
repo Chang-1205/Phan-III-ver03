@@ -16,40 +16,40 @@ import streamlit as st
 from modules import theme, ui
 
 st.set_page_config(
-    page_title="Phân tích dữ liệu tài chính quy mô lớn",
+    page_title="Giá cổ phiếu & cảm xúc tin tức",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Điều hướng tuần tự, tách rõ Phần III.A và Phần III.B.
+# Điều hướng tuần tự: Tổng quan → Luồng giá → Phân tích tin tức → Tích hợp.
 page_overview = st.Page(
     "views/tong_quan.py",
-    title="1. Tổng quan hệ thống",
+    title="Tổng quan hệ thống",
     icon="🖥️",
     default=True,
 )
 page_prices = st.Page(
     "views/luong_gia.py",
-    title="2. III.A · Dữ liệu giá",
+    title="Dữ liệu giá",
     icon="📈",
 )
 page_sentiment = st.Page(
     "views/cam_xuc.py",
-    title="3. III.B · Cảm xúc tin tức",
+    title="Cảm xúc tin tức",
     icon="📰",
 )
 page_merge = st.Page(
     "views/doi_chieu.py",
-    title="4. III.B · Tích hợp tin & giá",
+    title="Tích hợp tin & giá",
     icon="🔗",
 )
 
 page = st.navigation(
     {
-        "Điều phối chung": [page_overview],
-        "Phần III.A — Luồng giá": [page_prices],
-        "Phần III.B — Tin tức & Tích hợp": [page_sentiment, page_merge],
+        "Điều phối": [page_overview],
+        "Luồng dữ liệu giá": [page_prices],
+        "Tin tức & Tích hợp": [page_sentiment, page_merge],
     }
 )
 
@@ -62,8 +62,8 @@ def _set_time_preset(start_str: str, end_str: str) -> None:
 # Thanh bên dùng chung cho cả 4 trang.
 with st.sidebar:
     st.markdown(
-        '<div class="fbd-sb-brand">Tài chính quy mô lớn</div>'
-        '<div class="fbd-sb-title">Hệ thống giá cổ phiếu &amp; cảm xúc tin tức (Phần III)</div>'
+        '<div class="fbd-sb-brand">Phân tích thị trường</div>'
+        '<div class="fbd-sb-title">Giá cổ phiếu &amp; cảm xúc tin tức</div>'
         '<div class="fbd-sb-sep"></div>',
         unsafe_allow_html=True,
     )
@@ -165,7 +165,7 @@ if ui.is_historical():
 if page is not page_overview and not ui.symbols():
     theme.empty_state(
         "Chưa cấu hình mã cổ phiếu",
-        "Hãy mở trang 1. Tổng quan hệ thống, chọn danh sách mã theo dõi và bấm Lưu danh sách mã.",
+        "Hãy mở trang Tổng quan hệ thống, chọn danh sách mã theo dõi và bấm Lưu danh sách mã.",
     )
     st.stop()
 

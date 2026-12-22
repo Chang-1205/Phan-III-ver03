@@ -537,3 +537,29 @@ def test_symbol_summary_accepts_explicit_symbols():
     assert list(df["symbol"]) == ["NVDA", "AMZN"]
     assert df.iloc[0]["doi_gia_%"] == pytest.approx(5.0)
     assert pd.isna(df.iloc[1]["doi_gia_%"])
+
+
+def test_symbol_summary_handles_sparse_non_aligned_timestamps():
+    # AAPL không có giao dịch ở phút cuối (15:03), MSFT không có giao dịch ở phút đầu (15:00).
+    prices = pd.DataFrame(
+        [
+            {"symbol": "AAPL", "timestamp": "2026-12-22T15:00:00Z", "price": 100.0, "volume": 10, "data_source": "live"},
+            {"symbol": "AAPL", "timestamp": "2026-12-22T15:02:00Z", "price": 104.0, "volume": 10, "data_source": "live"},
+            {"symbol": "MSFT", "timestamp": "2026-12-22T15:01:00Z", "price": 200.0, "volume": 10, "data_source": "live"},
+            {"symbol": "MSFT", "timestamp": "2026-12-22T15:03:00Z", "price": 204.0, "volume": 10, "data_source": "live"},
+            {"symbol": "NVDA", "timestamp": "2026-12-22T15:02:00Z", "price": 50.0, "volume": 10, "data_source": "live"},
+        ]
+    )
+    news = pd.DataFrame(
+        [
+            {"news_id": "n1", "symbol": "AAPL", "published_at": "2026-12-22T15:00:10Z", "label": "positive", "score": 0.8},
+            {"news_id": "n2", "symbol": "MSFT", "published_at": "2026-12-22T15:01:10Z", "label": "negative", "score": -0.6},
+        ]
+    )
+    df = pl.symbol_summary(news, prices, symbols=["AAPL", "MSFT", "NVDA"]).set_index("symbol")
+    assert df.loc["AAPL", "doi_gia_%"] == pytest.approx(4.0)
+    assert df.loc["MSFT", "doi_gia_%"] == pytest.approx(2.0)
+    assert df.loc["AAPL", "doi_gia_dieu_chinh_nhom_%"] == pytest.approx(2.0)
+    assert df.loc["MSFT", "doi_gia_dieu_chinh_nhom_%"] == pytest.approx(-2.0)
+    assert pd.isna(df.loc["NVDA", "doi_gia_%"])
+

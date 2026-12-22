@@ -12,8 +12,8 @@ ALL = f"Tất cả {len(selected)} mã"
 historical = ui.is_historical()
 
 theme.page_header(
-    "Tích hợp tin tức và giá cổ phiếu",
-    "Kết hợp luồng giá (III.A) và cảm xúc tin tức (III.B) để quan sát bối cảnh biến động và phản ứng ngắn hạn quanh thời điểm ra tin.",
+    "Tích hợp tin tức & giá cổ phiếu",
+    "Đối chiếu cảm xúc tin tức với biến động giá và phản ứng ngắn hạn quanh thời điểm ra tin.",
     part="MERGE",
     historical=historical,
     range_text=ui.range_label(),
@@ -28,12 +28,21 @@ def _context_label(score, ret) -> str:
     if score < -0.05 and ret < 0:
         return "Cùng chiều giảm"
     if abs(score) <= 0.05:
-        return "Cảm xúc trung tính"
+        return "Trung tính"
     return "Trái chiều"
 
 
+def _span_text(series: pd.Series) -> str:
+    if series.empty:
+        return "chưa có"
+    return (
+        f"{ui.vn_short(series.min().timestamp() * 1000)} → "
+        f"{ui.vn_short(series.max().timestamp() * 1000)}"
+    )
+
+
 def _combined_timeline_chart(sym: str, prices: pd.DataFrame, news: pd.DataFrame) -> go.Figure:
-    """Biểu đồ hai tầng đồng bộ trục thời gian: Giá đóng cửa sổ 1 phút và điểm cảm xúc từng tin."""
+    """Biểu đồ hai tầng gọn trên cùng trục thời gian: giá 1 phút và điểm cảm xúc từng tin."""
     p = prices[prices["symbol"] == sym].sort_values("timestamp") if len(prices) else prices
     n = news[news["symbol"] == sym].sort_values("published_at") if len(news) else news
 
@@ -41,11 +50,11 @@ def _combined_timeline_chart(sym: str, prices: pd.DataFrame, news: pd.DataFrame)
         rows=2,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.10,
-        row_heights=[0.58, 0.42],
+        vertical_spacing=0.12,
+        row_heights=[0.56, 0.44],
         subplot_titles=(
-            f"Giá đóng cửa sổ 1 phút — {sym} (USD)",
-            f"Điểm cảm xúc FinBERT từng tin — {sym}",
+            f"Giá đóng 1 phút — {sym} (USD)",
+            f"Điểm cảm xúc FinBERT — {sym}",
         ),
     )
 
@@ -58,7 +67,7 @@ def _combined_timeline_chart(sym: str, prices: pd.DataFrame, news: pd.DataFrame)
                 name="Giá (USD)",
                 mode="lines+markers",
                 line=dict(color=theme.PALETTE["iiia"], width=2),
-                marker=dict(size=4),
+                marker=dict(size=3.5),
             ),
             row=1,
             col=1,
@@ -74,9 +83,9 @@ def _combined_timeline_chart(sym: str, prices: pd.DataFrame, news: pd.DataFrame)
                     name=name,
                     mode="markers",
                     text=m["headline"].fillna(""),
-                    hovertemplate="%{text}<br>Thời điểm: %{x|%H:%M %d/%m}<br>Điểm: %{y:+.3f}<extra></extra>",
+                    hovertemplate="%{text}<br>%{x|%H:%M %d/%m} · Điểm: %{y:+.3f}<extra></extra>",
                     marker=dict(
-                        size=10,
+                        size=9,
                         symbol="diamond",
                         color=ui.COLORS[key],
                         line=dict(width=1, color="#FFFFFF"),
@@ -102,27 +111,28 @@ def _combined_timeline_chart(sym: str, prices: pd.DataFrame, news: pd.DataFrame)
                 xref=f"x{axis} domain",
                 yref=f"y{axis} domain",
                 showarrow=False,
-                font=dict(color="#64748B", size=13),
+                font=dict(color="#64748B", size=12),
             )
 
-    theme.style_plotly(fig, height=500, legend_top=True)
+    theme.style_plotly(fig, height=380, legend_top=True)
+    fig.update_layout(margin=dict(l=14, r=14, t=54, b=16))
     fig.update_xaxes(title_text="Thời gian (giờ VN)", row=2, col=1)
     return fig
 
 
 def _quadrant_chart(summary_df: pd.DataFrame) -> go.Figure:
-    """Ma trận góc phần tư: Điểm cảm xúc TB (trục X) vs Biến động giá % (trục Y)."""
+    """Ma trận góc phần tư gọn: cảm xúc TB (X) × biến động giá % (Y)."""
     valid = summary_df.dropna(subset=["diem_tb", "doi_gia_%"]).copy()
     fig = go.Figure()
     if not valid.empty:
-        valid["size_val"] = valid["so_tin"].clip(lower=1) * 6 + 14
+        valid["size_val"] = valid["so_tin"].clip(lower=1) * 5 + 14
         valid["context"] = [
             _context_label(s, r) for s, r in zip(valid["diem_tb"], valid["doi_gia_%"])
         ]
         color_map = {
             "Cùng chiều tăng": theme.PALETTE["pos"],
             "Cùng chiều giảm": theme.PALETTE["neg"],
-            "Cảm xúc trung tính": theme.PALETTE["neu"],
+            "Trung tính": theme.PALETTE["neu"],
             "Trái chiều": theme.PALETTE["warn"],
         }
         for ctx, g in valid.groupby("context"):
@@ -151,9 +161,9 @@ def _quadrant_chart(summary_df: pd.DataFrame) -> go.Figure:
     fig.update_xaxes(range=[-1.05, 1.05])
     return theme.style_plotly(
         fig,
-        height=340,
-        xaxis_title="Điểm cảm xúc FinBERT trung bình (−1 đến +1)",
-        yaxis_title="Biến động giá trong kỳ (%)",
+        height=295,
+        xaxis_title="Cảm xúc TB (−1 đến +1)",
+        yaxis_title="Đổi giá trong kỳ (%)",
     )
 
 
@@ -163,290 +173,305 @@ def render():
     if not prices.empty and "close" in prices:
         prices = prices.assign(price=prices["close"].fillna(prices["price"]))
 
-    # Tổng hợp theo từng mã (luôn hữu ích kể cả khi tin đăng ngoài phiên giao dịch)
+    # Tổng hợp theo từng mã (luôn tính từ cửa sổ hợp lệ đầu → cuối của chính mã đó)
     sym_sum = pl.symbol_summary(news, prices, symbols=selected)
     sym_sum["boi_canh"] = [
         _context_label(s, r) for s, r in zip(sym_sum["diem_tb"], sym_sum["doi_gia_%"])
     ]
     both_ready = int(sym_sum.dropna(subset=["diem_tb", "doi_gia_%"]).shape[0])
 
-    # Tính trước nghiên cứu sự kiện trên toàn bộ nhóm mã để giữ chuẩn so sánh nội bộ
+    # Tính trước nghiên cứu sự kiện trên toàn bộ danh sách mã để giữ chuẩn nhóm so sánh nội bộ
     baseline = st.session_state.get("ev_baseline", "floor")
-    ev_all = pl.event_study(news, prices, baseline=baseline) if (len(news) and len(prices)) else pd.DataFrame()
+    ev_all = (
+        pl.event_study(news, prices, baseline=baseline)
+        if (len(news) and len(prices))
+        else pd.DataFrame()
+    )
     matched_unique = int(ev_all["news_id"].nunique()) if len(ev_all) else 0
     total_unique_news = int(news["news_id"].nunique()) if len(news) else 0
 
     theme.kpi_row(
         [
             {
-                "label": "Mã có đủ giá & tin",
+                "label": "Mã đủ giá & tin",
                 "value": f"{both_ready} / {len(selected)}",
-                "sub": "Sẵn sàng đối chiếu tổng quan",
+                "sub": "Sẵn sàng đối chiếu",
                 "tone": "hist" if historical else "blue",
             },
             {
-                "label": "Cửa sổ giá 1 phút (III.A)",
+                "label": "Cửa sổ giá 1 phút",
                 "value": f"{len(prices):,}",
-                "sub": "Chỉ dữ liệu trực tiếp Alpaca IEX",
+                "sub": "Nguồn thực Alpaca IEX",
                 "tone": "blue",
             },
             {
-                "label": "Bài tin liên quan (III.B)",
+                "label": "Bài tin liên quan",
                 "value": f"{total_unique_news:,}",
                 "sub": f"{len(news):,} bản ghi tin × mã",
                 "tone": "teal",
             },
             {
-                "label": "Tin ghép trực tiếp trong phiên",
+                "label": "Tin khớp trong phiên",
                 "value": f"{matched_unique:,}",
-                "sub": "Dùng cho đo phản ứng 1 / 3 / 5 phút",
+                "sub": "Dùng cho đo 1 / 3 / 5 phút",
                 "tone": "pos" if matched_unique > 0 else "warn",
             },
         ]
     )
 
-    if historical:
-        bullets = []
-        same_dir = int(sym_sum["boi_canh"].isin(["Cùng chiều tăng", "Cùng chiều giảm"]).sum())
-        diff_dir = int((sym_sum["boi_canh"] == "Trái chiều").sum())
-        if both_ready:
-            bullets.append(
-                f"Trong {both_ready} mã có đủ cả dữ liệu giá và tin tức: "
-                f"{same_dir} mã diễn biến cùng chiều cảm xúc trung bình, {diff_dir} mã trái chiều."
-            )
-        if len(prices):
-            bullets.append(
-                f"Khung thời gian giá thực tế: {ui.vn_short(prices['timestamp'].min().timestamp() * 1000)} → "
-                f"{ui.vn_short(prices['timestamp'].max().timestamp() * 1000)} (giờ VN)."
-            )
-        if len(news):
-            bullets.append(
-                f"Khung thời gian tin thực tế: {ui.vn_short(news['published_at'].min().timestamp() * 1000)} → "
-                f"{ui.vn_short(news['published_at'].max().timestamp() * 1000)} (giờ VN)."
-            )
-        if matched_unique == 0 and total_unique_news > 0:
-            bullets.append(
-                "Chưa có bài tin nào trùng trực tiếp với khung giờ giao dịch có cửa sổ giá liền kề "
-                "(thường do tin được đăng ngoài phiên Mỹ)."
-            )
-        theme.summary_box("Tóm tắt đối chiếu kỳ lịch sử", bullets)
-
-    # ------------------------------------------------------------------
-    # Phần 1: Bức tranh kết hợp theo mã (luôn dễ hiểu & hỗ trợ ra quyết định)
-    # ------------------------------------------------------------------
-    theme.section_heading(
-        "1. Bức tranh kết hợp cảm xúc và biến động giá theo mã",
-        "Hỗ trợ nhận diện nhanh mã có tin tích cực/tiêu cực đồng thuận hoặc phân kỳ so với diễn biến giá",
-    )
-
     if prices.empty and news.empty:
         theme.empty_state(
             "Chưa có dữ liệu giá và tin tức để tích hợp",
-            "Hãy kiểm tra dữ liệu đã thu thập ở trang Tổng quan hệ thống hoặc chọn khoảng ngày/giờ khác ở chế độ Lịch sử.",
+            "Kiểm tra trạng thái thu thập ở Tổng quan hệ thống hoặc đổi khoảng lọc ở chế độ Lịch sử.",
         )
         return
 
-    c_quad, c_tbl = st.columns([1.05, 1.35], gap="medium")
+    if historical:
+        same_dir = int(sym_sum["boi_canh"].isin(["Cùng chiều tăng", "Cùng chiều giảm"]).sum())
+        diff_dir = int((sym_sum["boi_canh"] == "Trái chiều").sum())
+        bullets = []
+        if both_ready:
+            bullets.append(
+                f"{both_ready}/{len(selected)} mã có đủ cặp giá–tin: "
+                f"{same_dir} mã cùng chiều cảm xúc, {diff_dir} mã trái chiều."
+            )
+        bullets.append(
+            f"Phạm vi giá: {_span_text(prices['timestamp'] if len(prices) else pd.Series(dtype='datetime64[ns, UTC]'))} · "
+            f"Phạm vi tin: {_span_text(news['published_at'] if len(news) else pd.Series(dtype='datetime64[ns, UTC]'))} (giờ VN)."
+        )
+        if matched_unique == 0 and total_unique_news > 0:
+            bullets.append("Chưa có tin trùng trực tiếp với cửa sổ giá liền kề trong phiên Mỹ.")
+        theme.summary_box("Tóm tắt nhanh kỳ lịch sử", bullets)
+
+    # ------------------------------------------------------------------
+    # Phần 1: Tổng quan theo mã (gọn, vừa khung màn hình)
+    # ------------------------------------------------------------------
+    theme.section_heading(
+        "Tổng quan cảm xúc & biến động giá theo mã",
+        "Đổi giá tính từ cửa sổ hợp lệ đầu tiên đến cuối cùng của từng mã trong kỳ",
+    )
+
+    c_quad, c_tbl = st.columns([1.0, 1.35], gap="medium")
     with c_quad:
         if both_ready:
             st.plotly_chart(_quadrant_chart(sym_sum), width="stretch")
         else:
             theme.empty_state(
                 "Chưa đủ cặp giá–tin cùng mã",
-                "Cần mỗi mã có ít nhất 2 cửa sổ giá và 1 tin liên quan để vẽ ma trận góc phần tư.",
+                "Cần mỗi mã có ít nhất 2 cửa sổ giá và 1 tin liên quan.",
             )
     with c_tbl:
         disp = sym_sum.rename(
             columns={
                 "symbol": "Mã",
-                "so_tin": "Số tin",
+                "so_tin": "Tin",
                 "diem_tb": "Cảm xúc TB",
-                "ty_le_tich_cuc": "Tỷ lệ tích cực",
-                "doi_gia_%": "Biến động giá",
+                "ty_le_tich_cuc": "% tích cực",
+                "doi_gia_%": "Đổi giá",
                 "doi_gia_dieu_chinh_nhom_%": "So với nhóm",
                 "boi_canh": "Bối cảnh",
             }
-        )[["Mã", "Số tin", "Cảm xúc TB", "Tỷ lệ tích cực", "Biến động giá", "So với nhóm", "Bối cảnh"]]
+        )[["Mã", "Tin", "Cảm xúc TB", "% tích cực", "Đổi giá", "So với nhóm", "Bối cảnh"]]
         if len(disp):
-            disp["Tỷ lệ tích cực"] = disp["Tỷ lệ tích cực"] * 100
+            disp["% tích cực"] = disp["% tích cực"] * 100
         st.dataframe(
             disp,
             hide_index=True,
             width="stretch",
             column_config={
                 "Cảm xúc TB": st.column_config.NumberColumn(format="%+.3f"),
-                "Tỷ lệ tích cực": st.column_config.NumberColumn(format="%.0f%%"),
-                "Biến động giá": st.column_config.NumberColumn(format="%+.2f%%"),
+                "% tích cực": st.column_config.NumberColumn(format="%.0f%%"),
+                "Đổi giá": st.column_config.NumberColumn(format="%+.2f%%"),
                 "So với nhóm": st.column_config.NumberColumn(format="%+.2f%%"),
             },
         )
         if len(selected) > 1:
             st.caption(
-                "Cột 'So với nhóm' = biến động giá của mã trừ trung bình các mã còn lại trong danh sách "
-                "(nhóm so sánh nội bộ, không phải chỉ số thị trường chung)."
+                "'So với nhóm' = đổi giá của mã trừ trung bình các mã còn lại trong danh sách (không phải chỉ số thị trường)."
             )
 
     # ------------------------------------------------------------------
-    # Phần 2: Diễn biến giá và mốc tin tức trên cùng trục thời gian
+    # Phần 2: Phân tích chi tiết dạng thẻ (tránh kéo dài trang)
     # ------------------------------------------------------------------
-    theme.section_heading(
-        "2. Dòng thời gian hợp nhất: giá và tin tức (1 mã)",
-        "Quan sát trực quan thời điểm xuất hiện tin tức đặt cạnh đường giá 1 phút",
-    )
-    chart_sym = st.selectbox("Chọn mã cổ phiếu", selected, key="merge_chart_symbol")
-    st.plotly_chart(
-        _combined_timeline_chart(chart_sym, prices, news),
-        width="stretch",
-        key=f"merge_timeline_{chart_sym}",
+    theme.section_heading("Phân tích chi tiết")
+    tab_timeline, tab_event, tab_stats = st.tabs(
+        [
+            "Dòng thời gian (1 mã)",
+            "Phản ứng sau tin (1 / 3 / 5 phút)",
+            "Kiểm định & cảm xúc tích lũy",
+        ]
     )
 
-    # ------------------------------------------------------------------
-    # Phần 3: Phản ứng giá sau tin trong phiên (Nghiên cứu sự kiện 1, 3, 5 phút)
-    # ------------------------------------------------------------------
-    theme.section_heading(
-        "3. Phản ứng giá ngắn hạn sau tin trong phiên (1, 3 và 5 phút)",
-        "Áp dụng cho các bài tin công bố trong giờ giao dịch Mỹ có đầy đủ cửa sổ giá kế tiếp",
-    )
-
-    choice = st.selectbox("Phạm vi mã phân tích sự kiện", [ALL, *selected], key="ev_symbol_choice")
-    ev = ev_all[ev_all["symbol"] == choice] if (choice != ALL and len(ev_all)) else ev_all
-
-    if ev.empty:
-        price_span = (
-            f"{ui.vn_short(prices['timestamp'].min().timestamp() * 1000)} → "
-            f"{ui.vn_short(prices['timestamp'].max().timestamp() * 1000)}"
-            if len(prices) else "chưa có"
-        )
-        news_span = (
-            f"{ui.vn_short(news['published_at'].min().timestamp() * 1000)} → "
-            f"{ui.vn_short(news['published_at'].max().timestamp() * 1000)}"
-            if len(news) else "chưa có"
-        )
-        theme.empty_state(
-            "Chưa có cặp tin–giá trùng trực tiếp trong phiên để đo phản ứng 1/3/5 phút",
-            f"Phạm vi giá hiện tại: {price_span} · Phạm vi tin hiện tại: {news_span} (giờ VN). "
-            "Khi tin được công bố trong giờ giao dịch Mỹ (21:30–04:00 mùa đông, giờ VN) và có cửa sổ giá liền kề, bảng này sẽ tự động cập nhật.",
-        )
-    else:
-        summary = pl.summarize_event_study(ev)
-        means = ev.groupby("k")["excess"].mean()
-
-        table = pd.DataFrame(
-            {
-                "Sau tin (phút)": summary["k"] * ncfg.WINDOW_SECONDS // 60,
-                "Số cặp tin–giá": summary["n"],
-                "Số cụm độc lập": summary["n_clusters"],
-                "Số phiên": summary["n_sessions"],
-                "Đúng chiều (cụm)": [
-                    f"{int(h)}/{int(ns)}"
-                    for h, ns in zip(summary["hits_cluster"], summary["n_signed_cluster"])
-                ],
-                "Biến động TB so với nhóm (%)": summary["k"].map(means).round(4),
-                "Đủ mẫu thống kê": summary["enough_n"].map({True: "Đủ", False: "Chưa đủ"}),
-            }
-        )
-        st.dataframe(table, hide_index=True, width="stretch")
-
-        if not summary["enough_n"].all():
-            st.warning(
-                f"Mẫu hiện tại chưa đủ ngưỡng suy luận thống kê "
-                f"(cần ≥ {ncfg.MIN_N_FOR_INFERENCE} cụm độc lập và ≥ {ncfg.MIN_SESSIONS_FOR_INFERENCE} phiên). "
-                "Các con số trên chỉ mang tính mô tả."
+    with tab_timeline:
+        t_sel, t_info = st.columns([0.85, 2.15], gap="medium")
+        with t_sel:
+            chart_sym = st.selectbox(
+                "Chọn mã cổ phiếu",
+                selected,
+                key="merge_chart_symbol",
+                label_visibility="collapsed",
             )
+        p_sym = prices[prices["symbol"] == chart_sym] if len(prices) else prices
+        n_sym = news[news["symbol"] == chart_sym] if len(news) else news
+        with t_info:
+            st.caption(
+                f"**{chart_sym}** · Giá ({len(p_sym):,} cửa sổ): "
+                f"{_span_text(p_sym['timestamp'] if len(p_sym) else pd.Series(dtype='datetime64[ns, UTC]'))} · "
+                f"Tin ({len(n_sym):,} bài): "
+                f"{_span_text(n_sym['published_at'] if len(n_sym) else pd.Series(dtype='datetime64[ns, UTC]'))} (giờ VN)"
+            )
+            if len(p_sym) and len(n_sym):
+                if (
+                    p_sym["timestamp"].max() < n_sym["published_at"].min()
+                    or n_sym["published_at"].max() < p_sym["timestamp"].min()
+                ):
+                    st.caption(
+                        "Giá và tin hiện nằm ở hai khung giờ tách biệt; biểu đồ giữ chung trục thời gian để phản ánh đúng độ lệch thực tế."
+                    )
 
-        k = st.radio(
-            "Chọn mốc thời gian xem biểu đồ phân tán",
-            sorted(ev["k"].unique()),
-            horizontal=True,
-            format_func=lambda v: f"{v * ncfg.WINDOW_SECONDS // 60} phút sau tin",
-        )
-        g = ev[ev["k"] == k]
-        fig = px.scatter(
-            g,
-            x="score",
-            y="excess",
-            color="symbol",
-            color_discrete_sequence=theme.SYMBOL_COLORS,
-            labels={
-                "score": "Điểm cảm xúc FinBERT",
-                "excess": "Biến động giá điều chỉnh theo nhóm (%)",
-                "symbol": "Mã",
-            },
-        )
-        fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", line_width=1)
-        fig.add_vline(x=0, line_dash="dash", line_color="#94A3B8", line_width=1)
-        theme.style_plotly(
-            fig,
-            height=360,
-            xaxis_title="Điểm cảm xúc FinBERT",
-            yaxis_title="Biến động giá điều chỉnh theo nhóm (%)",
-        )
-        st.plotly_chart(fig, width="stretch")
-
-        export_ev = ev.copy()
-        export_ev["published_at"] = ui.vn_time(pd.to_datetime(export_ev["published_at"], utc=True))
-        slug = ui.range_slug()
-        file_name = f"nghien_cuu_su_kien_{baseline}_{slug}.csv" if slug else f"nghien_cuu_su_kien_{baseline}.csv"
-        st.download_button(
-            "Tải kết quả nghiên cứu sự kiện (CSV)",
-            export_ev.to_csv(index=False).encode("utf-8-sig"),
-            file_name,
-            "text/csv",
+        st.plotly_chart(
+            _combined_timeline_chart(chart_sym, prices, news),
+            width="stretch",
+            key=f"merge_timeline_{chart_sym}",
         )
 
-    # ------------------------------------------------------------------
-    # Kiểm định học thuật nâng cao (thu gọn để giữ giao diện chính dễ hiểu)
-    # ------------------------------------------------------------------
-    with st.expander("Kiểm định thống kê nâng cao và giới hạn suy luận"):
-        st.radio(
-            "Chọn mốc giá cơ sở (kiểm tra độ nhạy)",
+    with tab_event:
+        f1, f2 = st.columns([1.05, 1.45], gap="medium")
+        choice = f1.selectbox("Phạm vi mã", [ALL, *selected], key="ev_symbol_choice")
+        f2.radio(
+            "Mốc giá cơ sở",
             ["floor", "next"],
             horizontal=True,
             key="ev_baseline",
             format_func=lambda b: (
-                "Cửa sổ gần nhất trước/đúng lúc tin (mặc định)"
+                "Trước/đúng lúc tin (mặc định)"
                 if b == "floor"
-                else "Cửa sổ đầy đủ ngay sau tin (loại giá trước tin)"
+                else "Sau tin đầy đủ (kiểm tra độ nhạy)"
             ),
         )
-        if not ev.empty:
-            adv_summary = pl.summarize_event_study(ev)
+
+        ev = ev_all[ev_all["symbol"] == choice] if (choice != ALL and len(ev_all)) else ev_all
+
+        if ev.empty:
+            theme.empty_state(
+                "Chưa có cặp tin–giá khớp trực tiếp trong phiên",
+                f"Giá: {_span_text(prices['timestamp'] if len(prices) else pd.Series(dtype='datetime64[ns, UTC]'))} · "
+                f"Tin: {_span_text(news['published_at'] if len(news) else pd.Series(dtype='datetime64[ns, UTC]'))} (giờ VN). "
+                "Bảng sẽ tự cập nhật khi có tin phát hành trong giờ giao dịch Mỹ (21:30–04:00 mùa đông, giờ VN).",
+            )
+        else:
+            summary = pl.summarize_event_study(ev)
+            means = ev.groupby("k")["excess"].mean()
+
+            table = pd.DataFrame(
+                {
+                    "Sau tin (phút)": summary["k"] * ncfg.WINDOW_SECONDS // 60,
+                    "Số cặp": summary["n"],
+                    "Số cụm": summary["n_clusters"],
+                    "Số phiên": summary["n_sessions"],
+                    "Đúng chiều (cụm)": [
+                        f"{int(h)}/{int(ns)}"
+                        for h, ns in zip(summary["hits_cluster"], summary["n_signed_cluster"])
+                    ],
+                    "Lợi suất TB so nhóm (%)": summary["k"].map(means).round(4),
+                    "Đủ mẫu": summary["enough_n"].map({True: "Đủ", False: "Chưa đủ"}),
+                }
+            )
+            st.dataframe(table, hide_index=True, width="stretch")
+
+            if not summary["enough_n"].all():
+                st.warning(
+                    f"Mẫu chưa đạt ngưỡng suy luận (≥ {ncfg.MIN_N_FOR_INFERENCE} cụm và ≥ {ncfg.MIN_SESSIONS_FOR_INFERENCE} phiên). "
+                    "Số liệu hiện mang tính mô tả."
+                )
+
+            c_k, c_dl = st.columns([2.0, 1.0])
+            k = c_k.radio(
+                "Mốc thời gian biểu đồ",
+                sorted(ev["k"].unique()),
+                horizontal=True,
+                format_func=lambda v: f"{v * ncfg.WINDOW_SECONDS // 60} phút",
+            )
+            export_ev = ev.copy()
+            export_ev["published_at"] = ui.vn_time(pd.to_datetime(export_ev["published_at"], utc=True))
+            slug = ui.range_slug()
+            file_name = f"phan_ung_sau_tin_{baseline}_{slug}.csv" if slug else f"phan_ung_sau_tin_{baseline}.csv"
+            with c_dl:
+                st.download_button(
+                    "Tải CSV sự kiện",
+                    export_ev.to_csv(index=False).encode("utf-8-sig"),
+                    file_name,
+                    "text/csv",
+                    width="stretch",
+                )
+
+            g = ev[ev["k"] == k]
+            fig = px.scatter(
+                g,
+                x="score",
+                y="excess",
+                color="symbol",
+                color_discrete_sequence=theme.SYMBOL_COLORS,
+                labels={
+                    "score": "Điểm cảm xúc FinBERT",
+                    "excess": "Biến động so với nhóm (%)",
+                    "symbol": "Mã",
+                },
+            )
+            fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", line_width=1)
+            fig.add_vline(x=0, line_dash="dash", line_color="#94A3B8", line_width=1)
+            theme.style_plotly(
+                fig,
+                height=310,
+                xaxis_title="Điểm cảm xúc FinBERT",
+                yaxis_title="Biến động so với nhóm (%)",
+            )
+            st.plotly_chart(fig, width="stretch")
+
+    with tab_stats:
+        ev_scope = st.session_state.get("ev_symbol_choice", ALL)
+        ev_stat = ev_all[ev_all["symbol"] == ev_scope] if (ev_scope != ALL and len(ev_all)) else ev_all
+
+        st.markdown("**Kiểm định tương quan sự kiện (theo cụm độc lập)**")
+        if not ev_stat.empty:
+            adv_summary = pl.summarize_event_study(ev_stat)
             adv_table = pd.DataFrame(
                 {
                     "Sau tin (phút)": adv_summary["k"] * ncfg.WINDOW_SECONDS // 60,
                     "Spearman (cụm)": adv_summary["spearman_cluster"].round(3),
-                    "p-value hoán vị (cụm)": adv_summary["p_perm_cluster"].round(3),
-                    "p-value Bonferroni (cụm)": adv_summary["p_bonf"].round(3),
+                    "p hoán vị (cụm)": adv_summary["p_perm_cluster"].round(3),
+                    "p Bonferroni (cụm)": adv_summary["p_bonf"].round(3),
                     "Số cụm": adv_summary["n_clusters"],
                     "Số phiên": adv_summary["n_sessions"],
                 }
             )
             st.dataframe(adv_table, hide_index=True, width="stretch")
-            for line in pl.inference_limits(adv_summary, int(ev["news_id"].nunique())):
-                st.markdown(f"- {line}")
+            with st.expander("Giới hạn suy luận thống kê"):
+                for line in pl.inference_limits(adv_summary, int(ev_stat["news_id"].nunique())):
+                    st.markdown(f"- {line}")
         else:
-            st.caption("Chưa có cặp tin–giá trong phiên để tính các chỉ số kiểm định thống kê.")
+            st.caption("Chưa có cặp tin–giá khớp trực tiếp trong phiên để tính kiểm định sự kiện.")
 
         if len(selected) > 1:
             st.divider()
-            st.markdown("**Cảm xúc tích lũy và biến động giá cửa sổ kế tiếp**")
-            half_life = st.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
-            sa_stats, sa_panel = pl.state_analysis(news, prices, half_life_min=float(half_life), horizon=1)
+            s_left, s_right = st.columns([1.4, 1.0])
+            s_left.markdown("**Cảm xúc tích lũy & biến động giá cửa sổ kế tiếp**")
+            half_life = s_right.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
+            sa_stats, _ = pl.state_analysis(news, prices, half_life_min=float(half_life), horizon=1)
             if sa_stats.get("n", 0) == 0:
                 st.caption("Chưa đủ cửa sổ giá của ít nhất 2 mã để tính chỉ số cảm xúc tích lũy.")
             else:
                 theme.kpi_row(
                     [
-                        {"label": "Số cặp (mã × cửa sổ)", "value": f"{sa_stats['n']:,}", "tone": "default"},
-                        {"label": "Hệ số Spearman", "value": f"{sa_stats['spearman']:.3f}" if pd.notna(sa_stats.get("spearman")) else "—", "tone": "default"},
-                        {"label": "Hệ số Pearson", "value": f"{sa_stats['pearson']:.3f}" if pd.notna(sa_stats.get("pearson")) else "—", "tone": "default"},
-                        {"label": "p-value hoán vị", "value": f"{sa_stats['p_perm']:.3f}" if pd.notna(sa_stats.get("p_perm")) else "—", "tone": "default"},
+                        {"label": "Cặp (mã × cửa sổ)", "value": f"{sa_stats['n']:,}", "tone": "default"},
+                        {"label": "Spearman", "value": f"{sa_stats['spearman']:.3f}" if pd.notna(sa_stats.get("spearman")) else "—", "tone": "default"},
+                        {"label": "Pearson", "value": f"{sa_stats['pearson']:.3f}" if pd.notna(sa_stats.get("pearson")) else "—", "tone": "default"},
+                        {"label": "p hoán vị", "value": f"{sa_stats['p_perm']:.3f}" if pd.notna(sa_stats.get("p_perm")) else "—", "tone": "default"},
                     ]
                 )
 
     st.caption(
-        "Lưu ý khoa học: mọi kết quả tích hợp chỉ phản ánh mối liên hệ mô tả trong dữ liệu quan sát, "
-        "không chứng minh quan hệ nhân quả và không phải mô hình dự báo giá cổ phiếu."
+        "Lưu ý: Kết quả chỉ mô tả mối liên hệ trong dữ liệu thực quan sát, không chứng minh quan hệ nhân quả hay khả năng dự báo giá."
     )
 
 
