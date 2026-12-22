@@ -291,14 +291,13 @@ def render():
             )
 
     # ------------------------------------------------------------------
-    # Phần 2: Phân tích chi tiết dạng thẻ (tránh kéo dài trang)
+    # Phần 2: Phân tích chi tiết gắn trực tiếp với bảng tổng quan trên
     # ------------------------------------------------------------------
     theme.section_heading("Phân tích chi tiết")
-    tab_timeline, tab_event, tab_stats = st.tabs(
+    tab_timeline, tab_event = st.tabs(
         [
             "Dòng thời gian (1 mã)",
             "Phản ứng sau tin (1 / 3 / 5 phút)",
-            "Kiểm định & cảm xúc tích lũy",
         ]
     )
 
@@ -428,38 +427,30 @@ def render():
             )
             st.plotly_chart(fig, width="stretch")
 
-    with tab_stats:
-        ev_scope = st.session_state.get("ev_symbol_choice", ALL)
-        ev_stat = ev_all[ev_all["symbol"] == ev_scope] if (ev_scope != ALL and len(ev_all)) else ev_all
-
-        st.markdown("**Kiểm định tương quan sự kiện (theo cụm độc lập)**")
-        if not ev_stat.empty:
-            adv_summary = pl.summarize_event_study(ev_stat)
-            adv_table = pd.DataFrame(
-                {
-                    "Sau tin (phút)": adv_summary["k"] * ncfg.WINDOW_SECONDS // 60,
-                    "Spearman (cụm)": adv_summary["spearman_cluster"].round(3),
-                    "p hoán vị (cụm)": adv_summary["p_perm_cluster"].round(3),
-                    "p Bonferroni (cụm)": adv_summary["p_bonf"].round(3),
-                    "Số cụm": adv_summary["n_clusters"],
-                    "Số phiên": adv_summary["n_sessions"],
-                }
-            )
-            st.dataframe(adv_table, hide_index=True, width="stretch")
-            with st.expander("Giới hạn suy luận thống kê"):
-                for line in pl.inference_limits(adv_summary, int(ev_stat["news_id"].nunique())):
+            with st.expander("Kiểm định thống kê & giới hạn suy luận"):
+                adv_table = pd.DataFrame(
+                    {
+                        "Sau tin (phút)": summary["k"] * ncfg.WINDOW_SECONDS // 60,
+                        "Spearman (cụm)": summary["spearman_cluster"].round(3),
+                        "p hoán vị (cụm)": summary["p_perm_cluster"].round(3),
+                        "p Bonferroni (cụm)": summary["p_bonf"].round(3),
+                        "Số cụm": summary["n_clusters"],
+                        "Số phiên": summary["n_sessions"],
+                    }
+                )
+                st.dataframe(adv_table, hide_index=True, width="stretch")
+                for line in pl.inference_limits(summary, int(ev["news_id"].nunique())):
                     st.markdown(f"- {line}")
-        else:
-            st.caption("Chưa có cặp tin–giá khớp trực tiếp trong phiên để tính kiểm định sự kiện.")
 
-        if len(selected) > 1:
-            st.divider()
-            s_left, s_right = st.columns([1.4, 1.0])
-            s_left.markdown("**Cảm xúc tích lũy & biến động giá cửa sổ kế tiếp**")
-            half_life = s_right.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
+    if len(selected) > 1 and len(prices):
+        with st.expander("Phân tích bổ sung: cảm xúc tích lũy theo cửa sổ (nâng cao)"):
+            st.caption(
+                "Đo tương quan giữa tổng điểm cảm xúc suy giảm theo thời gian và biến động giá điều chỉnh theo nhóm ở cửa sổ 1 phút kế tiếp."
+            )
+            half_life = st.slider("Chu kỳ bán rã cảm xúc (phút)", 5, 120, 30, step=5)
             sa_stats, _ = pl.state_analysis(news, prices, half_life_min=float(half_life), horizon=1)
             if sa_stats.get("n", 0) == 0:
-                st.caption("Chưa đủ cửa sổ giá của ít nhất 2 mã để tính chỉ số cảm xúc tích lũy.")
+                st.caption("Chưa đủ cửa sổ giá của ít nhất 2 mã để tính chỉ số này.")
             else:
                 theme.kpi_row(
                     [

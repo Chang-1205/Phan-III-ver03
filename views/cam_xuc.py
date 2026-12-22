@@ -26,10 +26,11 @@ if historical:
     c1, c2 = st.columns([1.15, 1.35])
     sym_filter = c1.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
     labels = c2.multiselect(
-        "Loại cảm xúc hiển thị",
+        "Lọc loại cảm xúc",
         list(ui.LABELS),
         default=list(ui.LABELS),
         format_func=ui.LABELS.get,
+        help="Lọc đồng bộ cả biểu đồ phân bố, điểm cảm xúc theo thời gian, bảng tin và file CSV tải về.",
     )
     hours = 0
 else:
@@ -48,16 +49,18 @@ else:
     )
     sym_filter = c2.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
     labels = c3.multiselect(
-        "Loại cảm xúc hiển thị",
+        "Lọc loại cảm xúc",
         list(ui.LABELS),
         default=list(ui.LABELS),
         format_func=ui.LABELS.get,
+        help="Lọc đồng bộ cả biểu đồ phân bố, điểm cảm xúc theo thời gian, bảng tin và file CSV tải về.",
     )
 
 
-def _timeline_chart(news: pd.DataFrame) -> go.Figure:
+def _timeline_chart(news: pd.DataFrame, active_labels: list[str]) -> go.Figure:
     fig = go.Figure()
-    for key, name in ui.LABELS.items():
+    for key in active_labels:
+        name = ui.LABELS[key]
         m = news[news["label"] == key]
         if m.empty:
             continue
@@ -81,9 +84,42 @@ def _timeline_chart(news: pd.DataFrame) -> go.Figure:
     fig.update_yaxes(range=[-1.08, 1.08])
     return theme.style_plotly(
         fig,
-        height=340,
+        height=320,
         xaxis_title="Thời điểm công bố (giờ VN)",
         yaxis_title="Điểm cảm xúc FinBERT",
+    )
+
+
+def _mean_score_bar(stats: pd.DataFrame) -> go.Figure:
+    """Biểu đồ thanh ngang điểm cảm xúc FinBERT trung bình theo mã (−1 đến +1)."""
+    valid = stats.dropna(subset=["Điểm TB"]).sort_values("Điểm TB", ascending=True)
+    fig = go.Figure()
+    if not valid.empty:
+        colors = [
+            ui.COLORS["positive"] if v > 0.05
+            else ui.COLORS["negative"] if v < -0.05
+            else ui.COLORS["neutral"]
+            for v in valid["Điểm TB"]
+        ]
+        fig.add_trace(
+            go.Bar(
+                x=valid["Điểm TB"],
+                y=valid["Mã"],
+                orientation="h",
+                marker_color=colors,
+                text=[f"{v:+.2f}" for v in valid["Điểm TB"]],
+                textposition="outside",
+                hovertemplate="<b>%{y}</b><br>Điểm TB: %{x:+.3f}<extra></extra>",
+            )
+        )
+    fig.add_vline(x=0, line_dash="dash", line_color="#94A3B8", line_width=1.1)
+    fig.update_xaxes(range=[-1.08, 1.08])
+    return theme.style_plotly(
+        fig,
+        height=275,
+        xaxis_title="Điểm cảm xúc TB (−1 đến +1)",
+        yaxis_title="",
+        legend_top=False,
     )
 
 
@@ -109,7 +145,7 @@ def render():
         if not historical and not news_all.empty:
             latest_ms = news_all["published_at"].max().timestamp() * 1000
             latest_hint = (
-                f" Tin gần nhất đang lưu trong cơ sở dữ liệu là {ui.vn_text(latest_ms)} (giờ VN). "
+                f" Tin gần nhất đang lưu là {ui.vn_text(latest_ms)} (giờ VN). "
                 "Hãy chọn khung dài hơn (3–7 ngày) hoặc chuyển sang chế độ Lịch sử."
             )
         elif historical:
@@ -127,7 +163,7 @@ def render():
     n_neg = int((news["label"] == "negative").sum())
     avg_score = float(news["score"].mean())
 
-    # 1. Thẻ chỉ số định lượng (gọn, không diễn giải văn xuôi)
+    # 1. Thẻ chỉ số định lượng (luôn phản ánh toàn bộ 3 nhãn trong khung thời gian để giữ đúng tỷ trọng)
     theme.kpi_row(
         [
             {"label": "Tin liên quan (tin × mã)", "value": f"{n_total:,}", "sub": f"{news['news_id'].nunique():,} bài duy nhất" if "news_id" in news else "", "tone": "hist" if historical else "teal"},
@@ -145,39 +181,66 @@ def render():
 
     if historical:
         collected_cnt = int(news["collected_at"].notna().sum()) if "collected_at" in news else 0
-        st.caption(
-            f"Lọc theo ngày công bố (`published_at`) · Bản ghi có dấu thời gian thu thập (`collected_at`): "
-            f"{collected_cnt:,}/{n_total:,} · Loại trừ {len(unrelated):,} bản ghi chỉ gắn mã."
+        meta_note = (
+            f"Lọc theo ngày công bố (`published_at`) · Có `collected_at`: {collected_cnt:,}/{n_total:,} · "
+            f"Loại trừ {len(unrelated):,} bản ghi chỉ gắn mã."
         )
     else:
+        meta_note = (
+            f"Không tính vào thống kê chính: {len(unrelated):,} tin chỉ gắn mã, "
+            f"{worker.get('skipped_language', 0):,} tin ngoài tiếng Anh, "
+            f"{worker.get('dead_lettered', 0):,} tin lỗi."
+        )
+    st.caption(meta_note)
+
+    if not labels:
+        theme.empty_state(
+            "Chưa chọn loại cảm xúc",
+            "Chọn ít nhất một nhãn (Tích cực, Trung tính hoặc Tiêu cực) ở ô Lọc loại cảm xúc để hiển thị biểu đồ và danh sách tin.",
+        )
+        return
+
+    filtered_news = news[news["label"].isin(labels)].copy()
+    if len(labels) < len(ui.LABELS):
+        chosen_txt = ", ".join(ui.LABELS[k] for k in labels)
         st.caption(
-            f"Không tính vào thống kê chính: {len(unrelated):,} bản ghi chỉ gắn mã, "
-            f"{worker.get('skipped_language', 0):,} tin ngoài tiếng Anh và "
-            f"{worker.get('dead_lettered', 0):,} tin lỗi (theo trạng thái bộ xử lý FinBERT)."
+            f"Đang lọc hiển thị ({len(filtered_news):,}/{n_total:,} bản ghi) theo nhãn: **{chosen_txt}**. "
+            "Thẻ KPI phía trên vẫn giữ tỷ trọng toàn bộ 3 nhãn của khung thời gian."
         )
 
-    # 2. Phân bố cảm xúc theo mã + tỷ trọng toàn tập
-    theme.section_heading("Phân bố cảm xúc theo mã cổ phiếu")
+    if filtered_news.empty:
+        theme.empty_state(
+            "Không có tin nào khớp nhãn cảm xúc đã chọn",
+            "Thử chọn thêm nhãn khác hoặc mở rộng khung thời gian.",
+        )
+        return
+
+    # 2. Phân bố số lượng theo nhãn + Điểm cảm xúc TB theo mã (thay biểu đồ tròn trùng lặp KPI)
+    theme.section_heading(
+        "Phân bố & điểm cảm xúc theo mã cổ phiếu",
+        "Trái: số lượng tin theo nhãn · Phải: điểm trung bình nghiêng tích cực (+) hay tiêu cực (−)",
+    )
 
     stats = pd.DataFrame(
         [
             {
                 "Mã": sym,
-                "Số tin": int((news["symbol"] == sym).sum()),
+                "Số tin": int((filtered_news["symbol"] == sym).sum()),
                 **{
-                    name: int(((news["symbol"] == sym) & (news["label"] == key)).sum())
-                    for key, name in ui.LABELS.items()
+                    ui.LABELS[key]: int(((filtered_news["symbol"] == sym) & (filtered_news["label"] == key)).sum())
+                    for key in labels
                 },
-                "Điểm TB": news.loc[news["symbol"] == sym, "score"].mean(),
+                "Điểm TB": filtered_news.loc[filtered_news["symbol"] == sym, "score"].mean(),
             }
             for sym in sym_filter
         ]
     )
 
-    c_bar, c_pie = st.columns([1.45, 1.0], gap="medium")
+    c_bar, c_score = st.columns([1.25, 1.0], gap="medium")
     with c_bar:
         dist = go.Figure()
-        for key, name in ui.LABELS.items():
+        for key in labels:
+            name = ui.LABELS[key]
             dist.add_trace(
                 go.Bar(
                     name=name,
@@ -187,21 +250,10 @@ def render():
                 )
             )
         dist.update_layout(barmode="stack")
-        theme.style_plotly(dist, height=285, yaxis_title="Số bản ghi", xaxis_title="")
+        theme.style_plotly(dist, height=275, yaxis_title="Số bản ghi", xaxis_title="")
         st.plotly_chart(dist, width="stretch", key="sentiment_dist")
-    with c_pie:
-        donut = go.Figure(
-            go.Pie(
-                labels=[ui.LABELS[k] for k in ("positive", "neutral", "negative")],
-                values=[n_pos, n_neu, n_neg],
-                hole=0.58,
-                marker=dict(colors=[ui.COLORS["positive"], ui.COLORS["neutral"], ui.COLORS["negative"]]),
-                textinfo="percent",
-            )
-        )
-        theme.style_plotly(donut, height=285, legend_top=True)
-        donut.update_layout(margin=dict(l=10, r=10, t=38, b=10))
-        st.plotly_chart(donut, width="stretch", key="sentiment_donut")
+    with c_score:
+        st.plotly_chart(_mean_score_bar(stats), width="stretch", key="sentiment_mean_bar")
 
     st.dataframe(
         stats,
@@ -210,12 +262,12 @@ def render():
         column_config={"Điểm TB": st.column_config.NumberColumn(format="%+.3f")},
     )
 
-    # 3. Điểm cảm xúc theo thời gian (tách riêng khỏi biểu đồ giá III.A)
+    # 3. Điểm cảm xúc theo thời gian (đồng bộ theo bộ lọc nhãn)
     theme.section_heading(
         "Điểm cảm xúc FinBERT theo thời gian",
         "Đường đứt nét tại mức 0 phân tách sắc thái tích cực và tiêu cực",
     )
-    st.plotly_chart(_timeline_chart(news), width="stretch", key="sentiment_timeline")
+    st.plotly_chart(_timeline_chart(filtered_news, labels), width="stretch", key="sentiment_timeline")
 
     # 4. Danh sách tin tức & xác suất mô hình FinBERT
     theme.section_heading("Danh sách tin tức và xác suất phân loại")
@@ -243,7 +295,7 @@ def render():
     }
 
     for title, data in (
-        ("Tin liên quan đến doanh nghiệp", news[news["label"].isin(labels)]),
+        ("Tin liên quan đến doanh nghiệp", filtered_news),
         ("Tin chỉ gắn mã (không tính vào thống kê chính)", unrelated),
     ):
         if data.empty:
@@ -266,7 +318,7 @@ def render():
                 column_config=column_config,
             )
 
-    filtered_export = news[news["label"].isin(labels)].sort_values("published_at", ascending=False).copy()
+    filtered_export = filtered_news.sort_values("published_at", ascending=False).copy()
     if not filtered_export.empty:
         filtered_export["published_at"] = ui.vn_time(filtered_export["published_at"])
         if "collected_at" in filtered_export.columns:

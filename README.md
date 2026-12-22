@@ -26,8 +26,8 @@ Mọi số liệu trên bảng điều khiển đều lấy từ nguồn dữ li
 
 1. **Tổng quan hệ thống:** Sơ đồ luồng dữ liệu giá & tin tức, cấu hình danh sách mã cổ phiếu theo dõi, điều phối dịch vụ và báo cáo tóm tắt ở chế độ Lịch sử.
 2. **Dữ liệu giá:** Bảng thẻ giá, tùy chọn hiển thị **Gộp trên 1 biểu đồ / Tách từng mã / Xem 1 mã** áp dụng cho cả **Giá (USD)**, **% thay đổi** và **Nến OHLC**, so sánh hiệu suất trong kỳ (chế độ Lịch sử), bảng tổng hợp OHLC và xuất CSV.
-3. **Cảm xúc tin tức:** Thống kê định lượng theo mô hình FinBERT (`Điểm = P(Tích cực) − P(Tiêu cực) ∈ [−1, +1]`), biểu đồ phân bố & tỷ trọng, điểm cảm xúc theo thời gian và danh sách tin kèm xác suất.
-4. **Tích hợp tin & giá:** Tổng quan ma trận cảm xúc × biến động giá theo mã (tính từ cửa sổ hợp lệ đầu đến cuối kỳ của từng mã) và khu vực phân tích chi tiết dạng thẻ gồm: **Dòng thời gian (1 mã)**, **Phản ứng sau tin (1 / 3 / 5 phút)** và **Kiểm định & cảm xúc tích lũy**.
+3. **Cảm xúc tin tức:** Thống kê định lượng theo mô hình FinBERT (`Điểm = P(Tích cực) − P(Tiêu cực) ∈ [−1, +1]`), bộ lọc loại cảm xúc đồng bộ toàn trang, biểu đồ số lượng theo nhãn kết hợp **điểm cảm xúc trung bình theo mã**, diễn biến theo thời gian và danh sách tin kèm xác suất.
+4. **Tích hợp tin & giá:** Tổng quan ma trận cảm xúc × biến động giá theo mã và khu vực phân tích chi tiết gọn gồm 2 thẻ: **Dòng thời gian (1 mã)** và **Phản ứng sau tin (1 / 3 / 5 phút)** (kèm mục kiểm định thống kê & cảm xúc tích lũy thu gọn).
 
 ### Hai chế độ xem
 
