@@ -1,30 +1,52 @@
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
-from modules import ui
+from modules import theme, ui
 
 historical = ui.is_historical()
-st.caption("Alpaca → Producer → Redpanda → Flink (cửa sổ 1 phút) → Consumer → SQLite. Giờ hiển thị: Việt Nam.")
-if historical:
-    st.info(f"Chế độ Historical: dữ liệu giá Live trong khoảng {ui.range_label()} (giờ VN, không gồm Replay).")
+
+theme.page_header(
+    "Dữ liệu giá cổ phiếu",
+    "Luồng thu thập gần thời gian thực: Alpaca (IEX) → Redpanda → Apache Flink (cửa sổ 1 phút) → SQLite.",
+    part="IIIA",
+    historical=historical,
+    range_text=ui.range_label(),
+)
 
 all_symbols = ui.symbols()
-picked = st.multiselect("Mã cổ phiếu", all_symbols, default=all_symbols)
 
 if historical:
-    minutes = 0
-    kind = st.radio("Kiểu giá", ["Giá (USD)", "% thay đổi", "Nến OHLC (1 mã)"], horizontal=True)
-else:
-    left, right = st.columns(2)
-    minutes = left.selectbox(
-        "Khoảng thời gian",
-        [30, 120, 1440, 0],
-        index=2,
-        format_func={30: "30 phút cuối", 120: "2 giờ cuối", 1440: "24 giờ cuối", 0: "Tất cả"}.get,
+    c1, c2 = st.columns([1.4, 1.0])
+    picked = c1.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
+    kind = c2.radio(
+        "Kiểu biểu đồ",
+        ["% thay đổi", "Giá (USD)", "Nến OHLC (1 mã)"],
+        horizontal=True,
     )
-    kind = right.radio("Kiểu giá", ["Giá (USD)", "% thay đổi", "Nến OHLC (1 mã)"], horizontal=True)
+    minutes = 0
+else:
+    c1, c2, c3 = st.columns([1.45, 0.85, 1.1])
+    picked = c1.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
+    minutes = c2.selectbox(
+        "Khung thời gian gần nhất",
+        [30, 120, 360, 1440],
+        index=2,
+        format_func={
+            30: "30 phút cuối",
+            120: "2 giờ cuối",
+            360: "6 giờ cuối (1 phiên)",
+            1440: "24 giờ cuối",
+        }.get,
+        help="Chế độ Trực tiếp chỉ hiển thị khung gần nhất để biểu đồ nhẹ và rõ nét. Để xem nhiều ngày hoặc khung giờ tùy chọn, hãy chuyển sang chế độ Lịch sử ở thanh bên.",
+    )
+    kind = c3.radio(
+        "Kiểu biểu đồ",
+        ["Giá (USD)", "% thay đổi", "Nến OHLC (1 mã)"],
+        horizontal=True,
+    )
 
 
 def _period_ohlc_summary(df: pd.DataFrame) -> pd.DataFrame:
@@ -38,20 +60,53 @@ def _period_ohlc_summary(df: pd.DataFrame) -> pd.DataFrame:
         close_val = g["price"].iloc[-1]
         first_price = g["price"].iloc[0]
         pct = ((close_val / first_price) - 1) * 100 if len(g) > 1 and first_price else float("nan")
+        range_pct = ((high_val - low_val) / open_val) * 100 if open_val else float("nan")
         rows.append(
             {
                 "Mã": sym,
                 "Cửa sổ 1 phút": len(g),
                 "Mở đầu kỳ": open_val,
-                "Cao nhất kỳ": high_val,
-                "Thấp nhất kỳ": low_val,
+                "Cao nhất": high_val,
+                "Thấp nhất": low_val,
                 "Đóng cuối kỳ": close_val,
                 "% thay đổi": pct,
-                "Tổng khối lượng": int(g["volume"].fillna(0).sum()) if "volume" in g else None,
-                "Tổng giao dịch": int(g["trade_count"].fillna(0).sum()) if "trade_count" in g else None,
+                "Biên độ (%)": range_pct,
+                "Khối lượng": int(g["volume"].fillna(0).sum()) if "volume" in g else 0,
+                "Số giao dịch": int(g["trade_count"].fillna(0).sum()) if "trade_count" in g else 0,
             }
         )
     return pd.DataFrame(rows)
+
+
+def _price_summary_bullets(summary: pd.DataFrame, df: pd.DataFrame) -> list[str]:
+    bullets: list[str] = []
+    if summary.empty:
+        return bullets
+    span = (
+        f"{ui.vn_short(df['timestamp'].min().timestamp() * 1000)} → "
+        f"{ui.vn_short(df['timestamp'].max().timestamp() * 1000)}"
+    )
+    bullets.append(
+        f"Phạm vi giao dịch thực tế trong kỳ: {span} (giờ VN), tổng cộng {len(df):,} cửa sổ 1 phút."
+    )
+    valid_pct = summary.dropna(subset=["% thay đổi"])
+    if not valid_pct.empty:
+        top = valid_pct.sort_values("% thay đổi", ascending=False).iloc[0]
+        bot = valid_pct.sort_values("% thay đổi", ascending=True).iloc[0]
+        if len(valid_pct) > 1:
+            bullets.append(
+                f"Hiệu suất giá: cao nhất {top['Mã']} ({top['% thay đổi']:+.2f}%), "
+                f"thấp nhất {bot['Mã']} ({bot['% thay đổi']:+.2f}%)."
+            )
+        else:
+            bullets.append(f"Hiệu suất giá của {top['Mã']}: {top['% thay đổi']:+.2f}%.")
+    if "Khối lượng" in summary and summary["Khối lượng"].sum() > 0:
+        top_vol = summary.sort_values("Khối lượng", ascending=False).iloc[0]
+        bullets.append(
+            f"Thanh khoản lớn nhất trên luồng IEX: {top_vol['Mã']} "
+            f"({int(top_vol['Khối lượng']):,} cổ phiếu, {int(top_vol['Số giao dịch']):,} giao dịch)."
+        )
+    return bullets
 
 
 def render():
@@ -59,98 +114,256 @@ def render():
     if not df.empty and "close" in df:
         df = df.assign(price=df["close"].fillna(df["price"]))
 
-    cells = [c for _ in range(0, len(all_symbols), 5) for c in st.columns(5)]
-    for col, sym in zip(cells, all_symbols):
-        s = df[df["symbol"] == sym]
+    # Dãy thẻ giá từng mã kiểu bảng điện tử tài chính
+    card_items = []
+    for sym in all_symbols:
+        s = df[df["symbol"] == sym] if not df.empty else df
         if s.empty:
-            col.metric(sym, "Chưa có")
+            card_items.append(
+                {
+                    "symbol": sym,
+                    "price": "Chưa có",
+                    "badge": "Trống",
+                    "badge_tone": "neu",
+                    "meta": "Chờ giao dịch từ Alpaca IEX",
+                }
+            )
             continue
-        ref = s["price"].iloc[0] if historical else s["price"].iloc[-2] if len(s) > 1 else None
-        change = (
-            f"{(s['price'].iloc[-1] / ref - 1) * 100:+.2f}%"
+        ref = s["price"].iloc[0] if historical else (s["price"].iloc[-2] if len(s) > 1 else None)
+        pct_val = (
+            (s["price"].iloc[-1] / ref - 1) * 100
             if len(s) > 1 and ref and pd.notna(ref)
             else None
         )
-        col.metric(sym, f"${s['price'].iloc[-1]:,.2f}", change)
+        if pct_val is None:
+            badge, badge_tone = "—", "neu"
+        elif pct_val > 0:
+            badge, badge_tone = f"{pct_val:+.2f}%", "pos"
+        elif pct_val < 0:
+            badge, badge_tone = f"{pct_val:+.2f}%", "neg"
+        else:
+            badge, badge_tone = "0.00%", "neu"
         prefix = "Cuối kỳ" if historical else "Cập nhật"
-        col.caption(f"{prefix} {ui.vn_text(s['timestamp'].iloc[-1].timestamp() * 1000)}")
+        card_items.append(
+            {
+                "symbol": sym,
+                "price": f"${s['price'].iloc[-1]:,.2f}",
+                "badge": badge,
+                "badge_tone": badge_tone,
+                "meta": f"{prefix}: {ui.vn_short(s['timestamp'].iloc[-1].timestamp() * 1000)}",
+            }
+        )
+    theme.ticker_cards(card_items)
 
-    df = df[df["symbol"].isin(picked)]
+    df = df[df["symbol"].isin(picked)] if not df.empty else df
     if minutes and len(df):
         df = df[df["timestamp"] >= df["timestamp"].max() - pd.Timedelta(minutes=minutes)]
+
     if df.empty:
-        msg = (
-            f"Chưa có cửa sổ giá Live cho khoảng {ui.range_label()} (giờ VN)."
+        title = (
+            "Chưa có dữ liệu giá trực tiếp trong khoảng đã chọn"
             if historical
-            else "Chưa có cửa sổ giá cho lựa chọn này. Kiểm tra trang Tổng quan và giờ giao dịch Mỹ."
+            else "Chưa có cửa sổ giá cho lựa chọn hiện tại"
         )
-        st.info(msg)
+        detail = (
+            f"Khoảng lọc: {ui.range_label()}. Thử chọn khoảng ngày/giờ khác ở thanh bên."
+            if historical
+            else "Kiểm tra trạng thái dịch vụ ở Tổng quan hệ thống và khung giờ giao dịch sàn Mỹ (21:30–04:00 mùa đông, giờ VN)."
+        )
+        theme.empty_state(title, detail)
         return
 
     df = df.assign(time=ui.vn_time(df["timestamp"]))
     df["pct"] = df.groupby("symbol")["price"].transform(lambda s: (s / s.iloc[0] - 1) * 100)
+    summary = _period_ohlc_summary(df)
+
+    span_str = (
+        f"{ui.vn_short(df['timestamp'].min().timestamp() * 1000)} → "
+        f"{ui.vn_short(df['timestamp'].max().timestamp() * 1000)} (giờ VN)"
+    )
 
     if historical:
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Số cửa sổ 1 phút", f"{len(df):,}")
-        m2.metric("Tổng khối lượng", f"{int(df['volume'].fillna(0).sum()):,}" if "volume" in df else "-")
-        m3.metric(
-            "Tổng số giao dịch",
-            f"{int(df['trade_count'].fillna(0).sum()):,}" if "trade_count" in df else "-",
+        total_vol = int(df["volume"].fillna(0).sum()) if "volume" in df else 0
+        total_tr = int(df["trade_count"].fillna(0).sum()) if "trade_count" in df else 0
+        valid_pct = summary.dropna(subset=["% thay đổi"])
+        leader_txt = "—"
+        leader_tone = "hist"
+        leader_sub = "Cần ít nhất 2 cửa sổ/mã"
+        if not valid_pct.empty:
+            lead = valid_pct.sort_values("% thay đổi", ascending=False).iloc[0]
+            leader_txt = f"{lead['Mã']} ({lead['% thay đổi']:+.2f}%)"
+            leader_tone = "pos" if lead["% thay đổi"] >= 0 else "neg"
+            leader_sub = "Biến động mạnh nhất theo chiều tăng"
+
+        theme.kpi_row(
+            [
+                {"label": "Tổng cửa sổ 1 phút", "value": f"{len(df):,}", "sub": f"{df['symbol'].nunique()} mã hiển thị", "tone": "hist"},
+                {"label": "Tổng khối lượng (IEX)", "value": f"{total_vol:,}", "sub": "Cổ phiếu khớp qua IEX", "tone": "blue"},
+                {"label": "Tổng số giao dịch", "value": f"{total_tr:,}", "sub": "Khử trùng theo mã giao dịch", "tone": "blue"},
+                {"label": "Dẫn đầu trong kỳ", "value": leader_txt, "sub": leader_sub, "tone": leader_tone},
+            ]
         )
+        theme.summary_box("Nhận xét tổng quát kỳ dữ liệu giá", _price_summary_bullets(summary, df))
+
+    # ------------------------------------------------------------------
+    # Biểu đồ chính + khối lượng
+    # ------------------------------------------------------------------
+    theme.section_heading(
+        "Biểu đồ biến động giá" + (" trong kỳ" if historical else " gần nhất"),
+        f"Phạm vi dữ liệu thực: {span_str}",
+    )
 
     if kind == "Nến OHLC (1 mã)":
         available = sorted(df["symbol"].unique())
-        candle_sym = st.selectbox("Chọn mã xem nến OHLC", available, key="candle_symbol")
+        candle_sym = st.selectbox("Chọn mã xem biểu đồ nến OHLC", available, key="candle_symbol")
         cs = df[df["symbol"] == candle_sym].sort_values("time")
-        has_ohlc = {"open", "high", "low"}.issubset(cs.columns) and cs[["open", "high", "low"]].notna().all(axis=1).any()
+        has_ohlc = (
+            {"open", "high", "low"}.issubset(cs.columns)
+            and cs[["open", "high", "low"]].notna().all(axis=1).any()
+        )
         if not has_ohlc:
-            st.warning(f"Dữ liệu của {candle_sym} chưa có đủ cột OHLC để vẽ biểu đồ nến.")
+            st.warning(f"Dữ liệu của {candle_sym} chưa có đủ giá mở/cao/thấp để vẽ biểu đồ nến.")
         else:
-            fig = go.Figure(
-                data=[
-                    go.Candlestick(
-                        x=cs["time"],
-                        open=cs["open"],
-                        high=cs["high"],
-                        low=cs["low"],
-                        close=cs["price"],
-                        name=candle_sym,
-                    )
+            fig = make_subplots(
+                rows=2,
+                cols=1,
+                shared_xaxes=True,
+                vertical_spacing=0.06,
+                row_heights=[0.74, 0.26],
+            )
+            fig.add_trace(
+                go.Candlestick(
+                    x=cs["time"],
+                    open=cs["open"],
+                    high=cs["high"],
+                    low=cs["low"],
+                    close=cs["price"],
+                    increasing_line_color=theme.PALETTE["pos"],
+                    decreasing_line_color=theme.PALETTE["neg"],
+                    name=candle_sym,
+                ),
+                row=1,
+                col=1,
+            )
+            if "volume" in cs.columns:
+                bar_colors = [
+                    theme.PALETTE["pos"] if c >= o else theme.PALETTE["neg"]
+                    for o, c in zip(cs["open"].fillna(cs["price"]), cs["price"])
                 ]
-            )
-            fig.update_layout(
-                xaxis_rangeslider_visible=False,
-                xaxis_title="Thời gian (giờ VN)",
-                yaxis_title="Giá (USD)",
-                height=440,
-                margin=dict(t=20, b=20),
-            )
+                fig.add_trace(
+                    go.Bar(
+                        x=cs["time"],
+                        y=cs["volume"].fillna(0),
+                        name="Khối lượng",
+                        marker_color=bar_colors,
+                        opacity=0.65,
+                    ),
+                    row=2,
+                    col=1,
+                )
+            fig.update_layout(xaxis_rangeslider_visible=False)
+            theme.style_plotly(fig, height=480, legend_top=True)
+            fig.update_yaxes(title_text="Giá (USD)", row=1, col=1)
+            fig.update_yaxes(title_text="Khối lượng", row=2, col=1)
+            fig.update_xaxes(title_text="Thời gian (giờ VN)", row=2, col=1)
             st.plotly_chart(fig, width="stretch")
     else:
         y = "price" if kind == "Giá (USD)" else "pct"
-        fig = px.line(df, x="time", y=y, color="symbol", markers=True, labels={"time": "Thời gian", y: kind, "symbol": "Mã"})
+        y_title = "Giá đóng cửa (USD)" if y == "price" else "Thay đổi so với đầu khung (%)"
+        fig = px.line(
+            df,
+            x="time",
+            y=y,
+            color="symbol",
+            color_discrete_sequence=theme.SYMBOL_COLORS,
+            labels={"time": "Thời gian (giờ VN)", y: y_title, "symbol": "Mã"},
+        )
+        fig.update_traces(line=dict(width=2.1), mode="lines+markers", marker=dict(size=4))
+        if y == "pct":
+            fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", line_width=1)
+        theme.style_plotly(
+            fig,
+            height=410,
+            xaxis_title="Thời gian (giờ VN)",
+            yaxis_title=y_title,
+            hovermode="x unified",
+        )
         st.plotly_chart(fig, width="stretch")
 
-    st.subheader("Thống kê OHLC tổng hợp theo mã" + (" (trong kỳ)" if historical else ""))
-    summary = _period_ohlc_summary(df)
+    # ------------------------------------------------------------------
+    # Chế độ Lịch sử: biểu đồ so sánh hiệu suất & khối lượng giữa các mã
+    # ------------------------------------------------------------------
+    if historical and not summary.empty:
+        theme.section_heading("So sánh nhanh giữa các mã trong kỳ")
+        left_c, right_c = st.columns(2, gap="medium")
+        with left_c:
+            valid = summary.dropna(subset=["% thay đổi"]).sort_values("% thay đổi", ascending=True)
+            if not valid.empty:
+                colors = [
+                    theme.PALETTE["pos"] if v >= 0 else theme.PALETTE["neg"]
+                    for v in valid["% thay đổi"]
+                ]
+                bar_ret = go.Figure(
+                    go.Bar(
+                        x=valid["% thay đổi"],
+                        y=valid["Mã"],
+                        orientation="h",
+                        marker_color=colors,
+                        text=[f"{v:+.2f}%" for v in valid["% thay đổi"]],
+                        textposition="outside",
+                    )
+                )
+                bar_ret.add_vline(x=0, line_color="#94A3B8", line_width=1)
+                theme.style_plotly(
+                    bar_ret,
+                    height=280,
+                    xaxis_title="Tỷ lệ thay đổi giá (%)",
+                    yaxis_title="",
+                    legend_top=False,
+                )
+                st.plotly_chart(bar_ret, width="stretch")
+        with right_c:
+            vol_df = summary.sort_values("Khối lượng", ascending=True)
+            bar_vol = go.Figure(
+                go.Bar(
+                    x=vol_df["Khối lượng"],
+                    y=vol_df["Mã"],
+                    orientation="h",
+                    marker_color=theme.PALETTE["iiia"],
+                    text=[f"{int(v):,}" for v in vol_df["Khối lượng"]],
+                    textposition="outside",
+                )
+            )
+            theme.style_plotly(
+                bar_vol,
+                height=280,
+                xaxis_title="Tổng khối lượng (IEX)",
+                yaxis_title="",
+                legend_top=False,
+            )
+            st.plotly_chart(bar_vol, width="stretch")
+
+    # ------------------------------------------------------------------
+    # Bảng tổng hợp OHLC và bảng chi tiết cửa sổ 1 phút
+    # ------------------------------------------------------------------
+    theme.section_heading("Tổng hợp OHLC theo mã" + (" (trong kỳ)" if historical else ""))
     st.dataframe(
         summary,
         hide_index=True,
         width="stretch",
         column_config={
             "Mở đầu kỳ": st.column_config.NumberColumn(format="$%.2f"),
-            "Cao nhất kỳ": st.column_config.NumberColumn(format="$%.2f"),
-            "Thấp nhất kỳ": st.column_config.NumberColumn(format="$%.2f"),
+            "Cao nhất": st.column_config.NumberColumn(format="$%.2f"),
+            "Thấp nhất": st.column_config.NumberColumn(format="$%.2f"),
             "Đóng cuối kỳ": st.column_config.NumberColumn(format="$%.2f"),
             "% thay đổi": st.column_config.NumberColumn(format="%+.2f%%"),
+            "Biên độ (%)": st.column_config.NumberColumn(format="%.2f%%"),
         },
     )
 
-    st.subheader("Kết quả cửa sổ 1 phút từ Flink")
     names = {
         "symbol": "Mã",
-        "time": "Kết thúc cửa sổ",
+        "time": "Kết thúc cửa sổ (giờ VN)",
         "open": "Mở",
         "high": "Cao",
         "low": "Thấp",
@@ -159,17 +372,29 @@ def render():
         "trade_count": "Số giao dịch",
     }
     full_table = df.sort_values("time", ascending=False)[[c for c in names if c in df]].rename(columns=names)
-    st.dataframe(full_table.head(100), hide_index=True, width="stretch")
-    if len(full_table) > 100:
-        st.caption(f"Bảng hiển thị 100 cửa sổ mới nhất / tổng số {len(full_table):,} cửa sổ. File CSV tải về chứa đầy đủ.")
-    slug = ui.range_slug()
-    file_name = f"gia_1_phut_{slug}.csv" if slug else "gia_1_phut.csv"
-    st.download_button(
-        "Tải dữ liệu (CSV)",
-        full_table.to_csv(index=False).encode("utf-8-sig"),
-        file_name,
-        "text/csv",
-    )
+
+    with st.expander(f"Bảng dữ liệu cửa sổ 1 phút từ Apache Flink ({len(full_table):,} dòng)", expanded=not historical):
+        st.dataframe(
+            full_table.head(100),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Mở": st.column_config.NumberColumn(format="$%.2f"),
+                "Cao": st.column_config.NumberColumn(format="$%.2f"),
+                "Thấp": st.column_config.NumberColumn(format="$%.2f"),
+                "Đóng": st.column_config.NumberColumn(format="$%.2f"),
+            },
+        )
+        if len(full_table) > 100:
+            st.caption(f"Đang hiển thị 100 cửa sổ mới nhất / tổng số {len(full_table):,} cửa sổ. File CSV tải về chứa đầy đủ.")
+        slug = ui.range_slug()
+        file_name = f"gia_1_phut_{slug}.csv" if slug else "gia_1_phut.csv"
+        st.download_button(
+            "Tải dữ liệu giá (CSV)",
+            full_table.to_csv(index=False).encode("utf-8-sig"),
+            file_name,
+            "text/csv",
+        )
 
 
 ui.live(render)

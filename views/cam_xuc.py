@@ -1,14 +1,12 @@
-
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
-from modules import ui
+from modules import theme, ui
 from modules.sentiment import config as ncfg
 
-
 all_symbols = ui.symbols()
+historical = ui.is_historical()
 
 RELEVANCE_LABELS = {
     "headline": "Tiêu đề nhắc đến công ty",
@@ -16,216 +14,150 @@ RELEVANCE_LABELS = {
     "tag": "Chỉ được gắn mã",
 }
 
-
-historical = ui.is_historical()
-
-st.caption(
-    "Mô hình phân tích: FinBERT (văn bản tiếng Anh). "
-    "Điểm cảm xúc = P(Tích cực) − P(Tiêu cực), "
-    "nằm trong khoảng −1 đến +1. "
-    "Thời gian hiển thị theo giờ Việt Nam."
+theme.page_header(
+    "Cảm xúc tin tức tài chính",
+    "Luồng thu thập tin: Nguồn mở (Alpaca / Yahoo RSS) → Redpanda → FinBERT (tiếng Anh) → SQLite. Công thức: Điểm = P(Tích cực) − P(Tiêu cực) ∈ [−1, +1].",
+    part="IIIB",
+    historical=historical,
+    range_text=ui.range_label(),
 )
 
 if historical:
-    st.info(
-        f"Chế độ Historical: đang lọc tin FinBERT theo `published_at` trong khoảng "
-        f"{ui.range_label()} (giờ VN). Cột `collected_at` chỉ có ở các tin thu thập "
-        "sau khi cập nhật (tin cũ giữ NULL, chưa thể tái dựng point-in-time đầy đủ)."
+    c1, c2 = st.columns([1.15, 1.35])
+    sym_filter = c1.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
+    labels = c2.multiselect(
+        "Loại cảm xúc hiển thị",
+        list(ui.LABELS),
+        default=list(ui.LABELS),
+        format_func=ui.LABELS.get,
     )
     hours = 0
-    labels = st.multiselect(
-        "Loại cảm xúc trong danh sách",
-        list(ui.LABELS),
-        default=list(ui.LABELS),
-        format_func=ui.LABELS.get,
-    )
 else:
-    a, b = st.columns(2)
-
-    hours = a.selectbox(
-        "Khoảng tin",
-        [6, 24, 72, 0],
+    c1, c2, c3 = st.columns([0.85, 1.05, 1.1])
+    hours = c1.selectbox(
+        "Khung thời gian gần nhất",
+        [6, 24, 72, 168],
         index=1,
-        format_func=lambda h: f"{h} giờ qua" if h else "Tất cả",
+        format_func={
+            6: "6 giờ qua",
+            24: "24 giờ qua",
+            72: "3 ngày qua",
+            168: "7 ngày qua",
+        }.get,
+        help="Chế độ Trực tiếp chỉ hiển thị tin gần đây. Để tra cứu theo ngày hoặc khung giờ tùy chọn, hãy chuyển sang chế độ Lịch sử ở thanh bên.",
     )
-
-    labels = b.multiselect(
-        "Loại cảm xúc trong danh sách",
+    sym_filter = c2.multiselect("Mã cổ phiếu hiển thị", all_symbols, default=all_symbols)
+    labels = c3.multiselect(
+        "Loại cảm xúc hiển thị",
         list(ui.LABELS),
         default=list(ui.LABELS),
         format_func=ui.LABELS.get,
     )
 
 
-def chart(sym, prices, news):
-    """
-    Cùng một cấu trúc biểu đồ cho mọi mã:
-    - Biểu đồ giá ở trên.
-    - Biểu đồ cảm xúc ở dưới.
-    Nếu thiếu dữ liệu, vẫn giữ trục và chú giải.
-    """
-
-    p = prices[prices["symbol"] == sym]
-    n = news[news["symbol"] == sym]
-
-    fig = make_subplots(
-        rows=2,
-        cols=1,
-        shared_xaxes=True,
-        vertical_spacing=0.12,
-        subplot_titles=(
-            "Giá đóng cửa sổ 1 phút (USD)",
-            "Điểm cảm xúc từng tin",
-        ),
-    )
-
-    x = ui.vn_time(p["timestamp"]) if len(p) else []
-
-    fig.add_trace(
-        go.Scatter(
-            x=x,
-            y=p["price"],
-            name="Giá",
-            mode="lines+markers",
-            line_color="#2563eb",
-        ),
-        row=1,
-        col=1,
-    )
-
+def _timeline_chart(news: pd.DataFrame) -> go.Figure:
+    fig = go.Figure()
     for key, name in ui.LABELS.items():
-        m = n[n["label"] == key]
-
+        m = news[news["label"] == key]
+        if m.empty:
+            continue
         fig.add_trace(
             go.Scatter(
-                x=(
-                    ui.vn_time(m["published_at"])
-                    if len(m)
-                    else [None]
-                ),
-                y=m["score"] if len(m) else [None],
+                x=ui.vn_time(m["published_at"]),
+                y=m["score"],
                 name=name,
                 mode="markers",
-                text=m["headline"] if len(m) else None,
+                text=m["symbol"] + " · " + m["headline"].fillna(""),
+                hovertemplate="%{text}<br>Thời điểm: %{x|%H:%M %d/%m}<br>Điểm: %{y:+.3f}<extra></extra>",
                 marker=dict(
-                    size=11,
+                    size=10,
                     symbol="diamond",
                     color=ui.COLORS[key],
+                    line=dict(width=1, color="#FFFFFF"),
                 ),
-            ),
-            row=2,
-            col=1,
-        )
-
-    for row, empty, message in (
-        (1, p.empty, "Chưa có dữ liệu giá"),
-        (2, n.empty, "Chưa có dữ liệu cảm xúc"),
-    ):
-        if empty:
-            axis = "" if row == 1 else "2"
-
-            fig.add_annotation(
-                text=message,
-                x=0.5,
-                y=0.5,
-                xref=f"x{axis} domain",
-                yref=f"y{axis} domain",
-                showarrow=False,
             )
-
-    fig.update_yaxes(
-        range=[-1.1, 1.1],
-        row=2,
-        col=1,
+        )
+    fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", line_width=1.2)
+    fig.update_yaxes(range=[-1.08, 1.08])
+    return theme.style_plotly(
+        fig,
+        height=340,
+        xaxis_title="Thời điểm công bố (giờ VN)",
+        yaxis_title="Điểm cảm xúc FinBERT",
     )
-
-    fig.update_layout(
-        height=520,
-        showlegend=True,
-        legend_orientation="h",
-        margin=dict(t=40, b=10),
-    )
-
-    return fig
 
 
 def render():
-    news, unrelated = ui.load_news()
-    prices = ui.load_prices()
+    news_all, unrelated_all = ui.load_news()
+    news = news_all.copy()
+    unrelated = unrelated_all.copy()
 
-    if hours and not historical:
+    if not historical and hours:
         cutoff = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours)
         if len(news):
             news = news[news["published_at"] >= cutoff].copy()
         if len(unrelated):
             unrelated = unrelated[unrelated["published_at"] >= cutoff].copy()
 
+    if len(news):
+        news = news[news["symbol"].isin(sym_filter)].copy()
+    if len(unrelated):
+        unrelated = unrelated[unrelated["symbol"].isin(sym_filter)].copy()
+
     if news.empty:
-        news = pd.DataFrame(
-            columns=[
-                "symbol",
-                "published_at",
-                "label",
-                "score",
-                "headline",
-                "source",
-                "url",
-                "relevance",
-                "p_pos",
-                "p_neu",
-                "p_neg",
-            ]
+        latest_hint = ""
+        if not historical and not news_all.empty:
+            latest_ms = news_all["published_at"].max().timestamp() * 1000
+            latest_hint = (
+                f" Tin gần nhất đang lưu trong cơ sở dữ liệu là {ui.vn_text(latest_ms)} (giờ VN). "
+                "Hãy chọn khung dài hơn (3–7 ngày) hoặc chuyển sang chế độ Lịch sử."
+            )
+        elif historical:
+            latest_hint = f" Khoảng lọc hiện tại: {ui.range_label()}."
+        theme.empty_state(
+            "Chưa có tin tức FinBERT trong khoảng đã chọn",
+            "Không có bản ghi phù hợp với bộ lọc hiện tại." + latest_hint,
         )
+        return
 
     worker = ncfg.read_status(ncfg.FINBERT_STATUS)
+    n_total = len(news)
+    n_pos = int((news["label"] == "positive").sum())
+    n_neu = int((news["label"] == "neutral").sum())
+    n_neg = int((news["label"] == "negative").sum())
+    avg_score = float(news["score"].mean())
 
-    # ---------------------------------------------------------
-    # 1. Thống kê tổng quan
-    # ---------------------------------------------------------
-
-    cols = st.columns(5)
-
-    cols[0].metric(
-        "Tin liên quan",
-        len(news),
-    )
-
-    for col, (key, name) in zip(cols[1:4], ui.LABELS.items()):
-        col.metric(
-            name,
-            int((news["label"] == key).sum()),
-        )
-
-    cols[4].metric(
-        "Điểm cảm xúc trung bình",
-        f"{news['score'].mean():+.2f}" if len(news) else "Chưa có",
+    # 1. Thẻ chỉ số định lượng (gọn, không diễn giải văn xuôi)
+    theme.kpi_row(
+        [
+            {"label": "Tin liên quan (tin × mã)", "value": f"{n_total:,}", "sub": f"{news['news_id'].nunique():,} bài duy nhất" if "news_id" in news else "", "tone": "hist" if historical else "teal"},
+            {"label": "Tích cực", "value": f"{n_pos:,}", "sub": f"{n_pos / n_total * 100:.1f}%", "tone": "pos"},
+            {"label": "Trung tính", "value": f"{n_neu:,}", "sub": f"{n_neu / n_total * 100:.1f}%", "tone": "default"},
+            {"label": "Tiêu cực", "value": f"{n_neg:,}", "sub": f"{n_neg / n_total * 100:.1f}%", "tone": "neg"},
+            {
+                "label": "Điểm cảm xúc trung bình",
+                "value": f"{avg_score:+.3f}",
+                "sub": "Thang điểm −1 đến +1",
+                "tone": "pos" if avg_score > 0.05 else "neg" if avg_score < -0.05 else "default",
+            },
+        ]
     )
 
     if historical:
-        unique_cnt = int(news["news_id"].nunique()) if len(news) and "news_id" in news else 0
-        collected_cnt = int(news["collected_at"].notna().sum()) if len(news) and "collected_at" in news else 0
+        collected_cnt = int(news["collected_at"].notna().sum()) if "collected_at" in news else 0
         st.caption(
-            f"Thống kê theo bản ghi (tin × mã): {len(news):,} bản ghi từ {unique_cnt:,} bài tin duy nhất. "
-            f"Số bản ghi đã có `collected_at`: {collected_cnt:,}/{len(news):,}. "
-            f"Không tính {len(unrelated):,} bản ghi chỉ gắn mã (tag)."
-        )
-        st.caption(
-            "Số đếm ngôn ngữ bị bỏ qua / tin lỗi của FinBERT Worker chỉ thuộc "
-            "phiên chạy hiện tại nên không cộng vào thống kê Historical."
+            f"Lọc theo ngày công bố (`published_at`) · Bản ghi có dấu thời gian thu thập (`collected_at`): "
+            f"{collected_cnt:,}/{n_total:,} · Loại trừ {len(unrelated):,} bản ghi chỉ gắn mã."
         )
     else:
         st.caption(
-            f"Không tính vào thống kê cảm xúc: {len(unrelated)} bản ghi "
-            "chỉ được gắn mã nhưng không nhắc đến công ty; "
-            f"{worker.get('skipped_language', 0)} bản ghi ngoài phạm vi "
-            "ngôn ngữ tiếng Anh và "
-            f"{worker.get('dead_lettered', 0)} tin lỗi chưa phân tích được "
-            "(theo trạng thái Worker)."
+            f"Không tính vào thống kê chính: {len(unrelated):,} bản ghi chỉ gắn mã, "
+            f"{worker.get('skipped_language', 0):,} tin ngoài tiếng Anh và "
+            f"{worker.get('dead_lettered', 0):,} tin lỗi (theo trạng thái bộ xử lý FinBERT)."
         )
 
-    # ---------------------------------------------------------
-    # 2. Thống kê theo mã cổ phiếu
-    # ---------------------------------------------------------
+    # 2. Phân bố cảm xúc theo mã + tỷ trọng toàn tập
+    theme.section_heading("Phân bố cảm xúc theo mã cổ phiếu")
 
     stats = pd.DataFrame(
         [
@@ -233,32 +165,17 @@ def render():
                 "Mã": sym,
                 "Số tin": int((news["symbol"] == sym).sum()),
                 **{
-                    name: int(
-                        (
-                            (news["symbol"] == sym)
-                            & (news["label"] == key)
-                        ).sum()
-                    )
+                    name: int(((news["symbol"] == sym) & (news["label"] == key)).sum())
                     for key, name in ui.LABELS.items()
                 },
-                "Điểm trung bình": news.loc[
-                    news["symbol"] == sym,
-                    "score",
-                ].mean(),
+                "Điểm TB": news.loc[news["symbol"] == sym, "score"].mean(),
             }
-            for sym in all_symbols
+            for sym in sym_filter
         ]
     )
 
-    st.subheader("Thống kê cảm xúc theo mã cổ phiếu")
-    st.dataframe(
-        stats,
-        hide_index=True,
-        width="stretch",
-        column_config={"Điểm trung bình": st.column_config.NumberColumn(format="%+.3f")},
-    )
-
-    if len(news):
+    c_bar, c_pie = st.columns([1.45, 1.0], gap="medium")
+    with c_bar:
         dist = go.Figure()
         for key, name in ui.LABELS.items():
             dist.add_trace(
@@ -269,115 +186,79 @@ def render():
                     marker_color=ui.COLORS[key],
                 )
             )
-        dist.update_layout(
-            barmode="stack",
-            height=260,
-            margin=dict(t=10, b=10),
-            yaxis_title="Số bản ghi",
-            legend_orientation="h",
-        )
+        dist.update_layout(barmode="stack")
+        theme.style_plotly(dist, height=285, yaxis_title="Số bản ghi", xaxis_title="")
         st.plotly_chart(dist, width="stretch", key="sentiment_dist")
+    with c_pie:
+        donut = go.Figure(
+            go.Pie(
+                labels=[ui.LABELS[k] for k in ("positive", "neutral", "negative")],
+                values=[n_pos, n_neu, n_neg],
+                hole=0.58,
+                marker=dict(colors=[ui.COLORS["positive"], ui.COLORS["neutral"], ui.COLORS["negative"]]),
+                textinfo="percent",
+            )
+        )
+        theme.style_plotly(donut, height=285, legend_top=True)
+        donut.update_layout(margin=dict(l=10, r=10, t=38, b=10))
+        st.plotly_chart(donut, width="stretch", key="sentiment_donut")
 
-    # ---------------------------------------------------------
-    # 3. Biểu đồ giá và cảm xúc
-    # ---------------------------------------------------------
-
-    st.subheader("Giá cổ phiếu và cảm xúc tin tức theo thời gian")
-
-    if not historical and len(news) and len(prices):
-        prices = prices[
-            prices["timestamp"]
-            >= news["published_at"].min() - pd.Timedelta(hours=1)
-        ]
-
-    sym = st.selectbox(
-        "Mã cổ phiếu xem biểu đồ",
-        all_symbols,
-        key="chart_symbol",
-    )
-
-    st.plotly_chart(
-        chart(sym, prices, news),
+    st.dataframe(
+        stats,
+        hide_index=True,
         width="stretch",
-        key=f"chart_{sym}",
+        column_config={"Điểm TB": st.column_config.NumberColumn(format="%+.3f")},
     )
 
-    # ---------------------------------------------------------
-    # 4. Danh sách tin và xác suất FinBERT
-    # ---------------------------------------------------------
+    # 3. Điểm cảm xúc theo thời gian (tách riêng khỏi biểu đồ giá III.A)
+    theme.section_heading(
+        "Điểm cảm xúc FinBERT theo thời gian",
+        "Đường đứt nét tại mức 0 phân tách sắc thái tích cực và tiêu cực",
+    )
+    st.plotly_chart(_timeline_chart(news), width="stretch", key="sentiment_timeline")
 
-    st.subheader("Danh sách tin tức và kết quả phân tích")
+    # 4. Danh sách tin tức & xác suất mô hình FinBERT
+    theme.section_heading("Danh sách tin tức và xác suất phân loại")
 
     columns = {
         "published_at": "Thời điểm công bố",
         "symbol": "Mã",
         "headline": "Tiêu đề",
-        "label": "Cảm xúc",
-        "score": "Điểm cảm xúc",
+        "label": "Nhãn",
+        "score": "Điểm",
         "p_pos": "P(Tích cực)",
         "p_neu": "P(Trung tính)",
         "p_neg": "P(Tiêu cực)",
-        "relevance": "Mức độ liên quan",
+        "relevance": "Mức liên quan",
         "source": "Nguồn",
         "url": "Liên kết",
     }
 
     column_config = {
-        "Điểm cảm xúc": st.column_config.NumberColumn(
-            format="%+.3f",
-        ),
-        "P(Tích cực)": st.column_config.NumberColumn(
-            format="%.3f",
-        ),
-        "P(Trung tính)": st.column_config.NumberColumn(
-            format="%.3f",
-        ),
-        "P(Tiêu cực)": st.column_config.NumberColumn(
-            format="%.3f",
-        ),
-        "Liên kết": st.column_config.LinkColumn(
-            display_text="Mở bài",
-        ),
+        "Điểm": st.column_config.NumberColumn(format="%+.3f"),
+        "P(Tích cực)": st.column_config.ProgressColumn(min_value=0.0, max_value=1.0, format="%.3f"),
+        "P(Trung tính)": st.column_config.ProgressColumn(min_value=0.0, max_value=1.0, format="%.3f"),
+        "P(Tiêu cực)": st.column_config.ProgressColumn(min_value=0.0, max_value=1.0, format="%.3f"),
+        "Liên kết": st.column_config.LinkColumn(display_text="Mở bài"),
     }
 
     for title, data in (
-        (
-            "Tin có nội dung liên quan đến doanh nghiệp",
-            news[news["label"].isin(labels)],
-        ),
-        (
-            "Tin chỉ được gắn mã (không tính vào thống kê chính)",
-            unrelated,
-        ),
+        ("Tin liên quan đến doanh nghiệp", news[news["label"].isin(labels)]),
+        ("Tin chỉ gắn mã (không tính vào thống kê chính)", unrelated),
     ):
         if data.empty:
-            st.caption(f"{title}: chưa có.")
+            st.caption(f"{title}: chưa có bản ghi.")
             continue
 
-        t = data.sort_values(
-            "published_at",
-            ascending=False,
-        ).head(100).copy()
-
+        t = data.sort_values("published_at", ascending=False).head(100).copy()
         t["published_at"] = ui.vn_time(t["published_at"])
         t["label"] = t["label"].map(ui.LABELS)
-        t["relevance"] = (
-            t["relevance"]
-            .map(RELEVANCE_LABELS)
-            .fillna(t["relevance"])
-        )
+        t["relevance"] = t["relevance"].map(RELEVANCE_LABELS).fillna(t["relevance"])
+        visible_columns = [col for col in columns if col in t.columns]
 
-        visible_columns = [
-            col for col in columns
-            if col in t.columns
-        ]
-
-        with st.expander(
-            f"{title} ({len(data)})",
-            expanded=title.startswith("Tin có"),
-        ):
+        with st.expander(f"{title} ({len(data):,})", expanded=title.startswith("Tin liên quan")):
             if len(data) > 100:
-                st.caption(f"Bảng hiển thị 100 tin mới nhất / tổng số {len(data):,} bản ghi.")
+                st.caption(f"Hiển thị 100 tin mới nhất / tổng số {len(data):,} bản ghi.")
             st.dataframe(
                 t[visible_columns].rename(columns=columns),
                 hide_index=True,
@@ -394,7 +275,7 @@ def render():
         slug = ui.range_slug()
         file_name = f"cam_xuc_tin_tuc_{slug}.csv" if slug else "cam_xuc_tin_tuc.csv"
         st.download_button(
-            "Tải tin tức đã lọc (CSV)",
+            "Tải kết quả cảm xúc (CSV)",
             filtered_export.to_csv(index=False).encode("utf-8-sig"),
             file_name,
             "text/csv",

@@ -1063,6 +1063,7 @@ def state_analysis(
 def symbol_summary(
     news: pd.DataFrame,
     prices: pd.DataFrame,
+    symbols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Tổng hợp số tin, cảm xúc và biến động giá theo từng mã đang theo dõi."""
     rows = []
@@ -1081,7 +1082,7 @@ def symbol_summary(
     else:
         total_return = pd.Series(dtype=float)
 
-    for sym in cfg.SYMBOLS:
+    for sym in (symbols if symbols is not None else cfg.SYMBOLS):
         symbol_news = news[
             news["symbol"] == sym
         ]

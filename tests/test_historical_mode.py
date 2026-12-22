@@ -397,3 +397,143 @@ def test_ui_selected_date_range_handles_none_and_slug(monkeypatch):
     )
     assert ui.range_slug() == "20261220_20261221"
 
+
+def test_parse_time_hms_and_vietnamese_mode_label(monkeypatch):
+    from datetime import time
+
+    assert ui.parse_time_hms("21:30:05") == time(21, 30, 5)
+    assert ui.parse_time_hms("04:00") == time(4, 0, 0)
+    assert ui.parse_time_hms("25:00:00") is None
+    assert ui.parse_time_hms("abc") is None
+
+    monkeypatch.setattr(ui.st, "session_state", {"view_mode": "Lịch sử"})
+    assert ui.is_historical() is True
+    monkeypatch.setattr(ui.st, "session_state", {"view_mode": "Trực tiếp"})
+    assert ui.is_historical() is False
+
+
+def test_vn_datetime_range_to_utc_includes_end_second():
+    from datetime import time
+
+    start_utc, end_utc = ui.vn_datetime_range_to_utc(
+        date(2026, 12, 21), time(21, 30, 0),
+        date(2026, 12, 22), time(4, 0, 59),
+    )
+    assert ui.iso_utc(start_utc) == "2026-12-21T14:30:00Z"
+    assert ui.iso_utc(end_utc) == "2026-12-21T21:01:00Z"
+
+    with pytest.raises(ValueError, match="không được sau"):
+        ui.vn_datetime_range_to_utc(
+            date(2026, 12, 22), time(10, 0, 0),
+            date(2026, 12, 22), time(9, 59, 59),
+        )
+
+
+def test_filter_time_of_day_supports_daytime_and_overnight_us_session():
+    from datetime import time
+
+    # Các mốc giờ VN: 03:30, 10:00, 21:29:59, 21:30:00, 04:00:00, 04:00:01
+    stamps = pd.Series(
+        pd.to_datetime(
+            [
+                "2026-12-21T20:30:00Z",  # 03:30 VN (22/12) -> trong phiên Mỹ
+                "2026-12-22T03:00:00Z",  # 10:00 VN (22/12) -> ngoài phiên Mỹ
+                "2026-12-22T14:29:59Z",  # 21:29:59 VN -> ngoài phiên Mỹ
+                "2026-12-22T14:30:00Z",  # 21:30:00 VN -> trong phiên Mỹ
+                "2026-12-22T21:00:00Z",  # 04:00:00 VN -> trong phiên Mỹ
+                "2026-12-22T21:00:01Z",  # 04:00:01 VN -> ngoài phiên Mỹ
+            ],
+            utc=True,
+        )
+    )
+    us_mask = ui.filter_time_of_day(stamps, time(21, 30, 0), time(4, 0, 0))
+    assert list(us_mask) == [True, False, False, True, True, False]
+
+    day_mask = ui.filter_time_of_day(stamps, time(9, 0, 0), time(12, 0, 0))
+    assert list(day_mask) == [False, True, False, False, False, False]
+
+
+def test_ui_historical_time_and_datetime_modes_filter_prices_and_news(tmp_path, monkeypatch):
+    stock_db = tmp_path / "pipeline.db"
+    news_db = tmp_path / "news.db"
+    _seed_prices(
+        stock_db,
+        [
+            # 22/12 03:00 VN (trong khung đêm 21:30-04:00)
+            ("NVDA", "2026-12-21T20:00:00Z", 120.0, 5, 119.0, 121.0, 119.0, 2, "live", "r1", 1),
+            # 22/12 12:00 VN (ngoài khung đêm)
+            ("NVDA", "2026-12-22T05:00:00Z", 125.0, 5, 124.0, 126.0, 124.0, 2, "live", "r1", 1),
+        ],
+    )
+    _seed_news(
+        news_db,
+        [
+            {
+                "news_id": "night_news", "symbol": "NVDA", "published_at": "2026-12-21T20:15:00Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "Night update", "summary": "",
+                "url": "", "relevance": "headline", "language": "en", "label": "positive",
+                "p_neg": 0.05, "p_neu": 0.15, "p_pos": 0.8, "score": 0.75, "model": "finbert",
+            },
+            {
+                "news_id": "noon_news", "symbol": "NVDA", "published_at": "2026-12-22T05:15:00Z",
+                "provider": "alpaca", "source": "benzinga", "headline": "Noon update", "summary": "",
+                "url": "", "relevance": "headline", "language": "en", "label": "negative",
+                "p_neg": 0.8, "p_neu": 0.15, "p_pos": 0.05, "score": -0.75, "model": "finbert",
+            },
+        ],
+    )
+    monkeypatch.setattr(acfg, "SQLITE_PATH", stock_db)
+    monkeypatch.setattr(ncfg, "NEWS_DB", news_db)
+    monkeypatch.setattr(ui, "symbols", lambda: ["NVDA"])
+
+    # Lọc chỉ theo khung giờ qua đêm (21:30:00 - 04:00:00)
+    monkeypatch.setattr(
+        ui.st,
+        "session_state",
+        {
+            "view_mode": "Lịch sử",
+            "hist_filter_mode": "time",
+            "hist_time_start": "21:30:00",
+            "hist_time_end": "04:00:00",
+        },
+    )
+    assert list(ui.load_prices()["price"]) == [120.0]
+    rel, _ = ui.load_news()
+    assert list(rel["news_id"]) == ["night_news"]
+    assert "qua đêm" in ui.range_label()
+
+    # Lọc cả ngày + giờ:phút:giây
+    monkeypatch.setattr(
+        ui.st,
+        "session_state",
+        {
+            "view_mode": "Lịch sử",
+            "hist_filter_mode": "datetime",
+            "hist_start": date(2026, 12, 22),
+            "hist_time_start": "11:00:00",
+            "hist_end": date(2026, 12, 22),
+            "hist_time_end": "13:00:00",
+        },
+    )
+    assert list(ui.load_prices()["price"]) == [125.0]
+    rel2, _ = ui.load_news()
+    assert list(rel2["news_id"]) == ["noon_news"]
+    assert ui.range_slug() == "20261222_110000_20261222_130000"
+
+
+def test_symbol_summary_accepts_explicit_symbols():
+    prices = pd.DataFrame(
+        [
+            {"symbol": "NVDA", "timestamp": "2026-12-22T15:00:00Z", "price": 100.0, "volume": 10, "data_source": "live"},
+            {"symbol": "NVDA", "timestamp": "2026-12-22T15:01:00Z", "price": 105.0, "volume": 12, "data_source": "live"},
+        ]
+    )
+    news = pd.DataFrame(
+        [
+            {"news_id": "n1", "symbol": "NVDA", "published_at": "2026-12-22T15:00:10Z", "label": "positive", "score": 0.8},
+        ]
+    )
+    df = pl.symbol_summary(news, prices, symbols=["NVDA", "AMZN"])
+    assert list(df["symbol"]) == ["NVDA", "AMZN"]
+    assert df.iloc[0]["doi_gia_%"] == pytest.approx(5.0)
+    assert pd.isna(df.iloc[1]["doi_gia_%"])
