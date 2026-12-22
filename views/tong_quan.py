@@ -166,27 +166,6 @@ if not historical:
                 except Exception as exc:
                     st.error(str(exc))
 
-        st.caption(
-            "Gợi ý bộ mã thanh khoản cao & tần suất tin tức đều "
-            "(tránh mã tiêu dùng phòng thủ ít tin như KO):"
-        )
-        p1, p2, p3 = st.columns(3)
-        if p1.button("Khuyến nghị: AAPL, MSFT, NVDA, TSLA, AMZN", width="stretch"):
-            try:
-                _save_symbol_list(ui.RECOMMENDED_SYMBOLS)
-            except Exception as exc:
-                st.error(str(exc))
-        if p2.button("Có META (thay AAPL)", width="stretch"):
-            try:
-                _save_symbol_list(ui.ALT_SYMBOLS_WITH_META)
-            except Exception as exc:
-                st.error(str(exc))
-        if p3.button("Có GOOGL (thay AAPL)", width="stretch"):
-            try:
-                _save_symbol_list(ui.ALT_SYMBOLS_WITH_GOOGL)
-            except Exception as exc:
-                st.error(str(exc))
-
     with ctl_col:
         st.markdown("**Điều khiển dịch vụ nền**")
         if not sm.has_keys():

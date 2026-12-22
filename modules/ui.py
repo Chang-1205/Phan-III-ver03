@@ -34,11 +34,6 @@ HIST_FILTER_MODES = {
     "datetime": "Cả ngày và giờ:phút:giây",
 }
 
-# Bộ mã cổ phiếu gợi ý (thanh khoản IEX cao, tin tức thường xuyên, đủ alias mặc định).
-RECOMMENDED_SYMBOLS = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN"]
-ALT_SYMBOLS_WITH_META = ["META", "MSFT", "NVDA", "TSLA", "AMZN"]
-ALT_SYMBOLS_WITH_GOOGL = ["GOOGL", "MSFT", "NVDA", "TSLA", "AMZN"]
-
 
 def symbols() -> list[str]:
     """Lấy danh sách mã cổ phiếu đã được lưu."""
