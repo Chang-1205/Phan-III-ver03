@@ -36,5 +36,62 @@
   ],
   "NFLX": [
     "netflix"
+  ],
+  "INTC": [
+    "intel"
+  ],
+  "AVGO": [
+    "broadcom"
+  ],
+  "QCOM": [
+    "qualcomm"
+  ],
+  "ORCL": [
+    "oracle"
+  ],
+  "CRM": [
+    "salesforce"
+  ],
+  "ADBE": [
+    "adobe"
+  ],
+  "IBM": [
+    "international business machines"
+  ],
+  "CSCO": [
+    "cisco systems de"
+  ],
+  "MU": [
+    "micron technology"
+  ],
+  "PLTR": [
+    "palantir technologies"
+  ],
+  "PYPL": [
+    "paypal"
+  ],
+  "JPM": [
+    "jpmorgan chase"
+  ],
+  "BAC": [
+    "bank of america"
+  ],
+  "GS": [
+    "goldman sachs"
+  ],
+  "V": [
+    "visa"
+  ],
+  "MA": [
+    "mastercard"
+  ],
+  "PEP": [
+    "pepsico"
+  ],
+  "DIS": [
+    "walt disney"
+  ],
+  "XOM": [
+    "exxonmobil"
   ]
 }
