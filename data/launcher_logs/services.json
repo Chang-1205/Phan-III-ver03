@@ -1,1 +1,1 @@
-{"flink": {"pid": 22028, "created": 1797942401.2350779}, "consumer": {"pid": 30072, "created": 1798054849.4285936}, "finbert": {"pid": 26980, "created": 1798056148.44986}, "news": {"pid": 26124, "created": 1798056148.511308}, "producer": {"pid": 39244, "created": 1798056148.54467}}
+{"flink": {"pid": 22028, "created": 1797942401.2350779}, "consumer": {"pid": 30072, "created": 1798054849.4285936}, "finbert": {"pid": 24980, "created": 1798108910.78366}, "news": {"pid": 39880, "created": 1798108910.8364005}, "producer": {"pid": 36524, "created": 1798108910.8714929}}
